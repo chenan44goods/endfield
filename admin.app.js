@@ -5555,11 +5555,27 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       if (!sel) return;
       var want = String(sel.value || prevStatus || '');
       _restoreStatusSelect();
-      if (!isKepai(prevStatus)) { if (want) sel.value = want; return; }
+      if (!isKepai(prevStatus)) { if (want) sel.value = want; _kepaiHint(false); return; }
       sel.innerHTML = STATUS_OPTIONS.filter(function(o){
         return o.value === KEPAI_STATUS || KEPAI_ALLOW_NEXT.indexOf(o.value) >= 0;
       }).map(function(o){ return '<option value="' + o.value + '">' + o.label + '</option>'; }).join('');
       sel.value = KEPAI_STATUS;
+      _kepaiHint(true);
+    }
+    /* 下拉只剩两项会被当成"坏了"—— 就地给一句小字（只在锁定时出现，不就位时完全不留痕） */
+    function _kepaiHint(show) {
+      var sel = document.getElementById('inputStatus');
+      if (!sel) return;
+      var el = document.getElementById('kepaiLockHint');
+      if (!show) { if (el) el.style.display = 'none'; return; }
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'kepaiLockHint';
+        el.style.cssText = 'font-size:0.76rem; line-height:1.35; color:#b45309; margin-top:4px;';
+        el.textContent = '🔒 已可排发 · 只能改「已排发」';
+        sel.insertAdjacentElement('afterend', el);
+      }
+      el.style.display = '';
     }
     window._restoreStatusSelect = _restoreStatusSelect;
 
@@ -5618,6 +5634,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       if (inputBatchSel) inputBatchSel.value = '';
       document.getElementById('inputCountry').value = '日本';
       _restoreStatusSelect();                    // 🔒 先还原全量选项（上一条可能是可排发，只剩两项）
+      _kepaiHint(false);
       document.getElementById('inputStatus').value = '未出荷';
       document.getElementById('inputImageUrl').value = '';
       setDefaultOrderDate();
