@@ -15,6 +15,28 @@
       { value: '未交国际掉落', label: '未交国际掉落 (国际运费到期未交)', colorClass: 'badge-status-未交国际掉落' }
     ];
 
+    /* 🔒 2026-12-02 团长口径：「可排发」是单向闸门 —— 进了就只能往前推到「已排发」。
+       别的状态（已下单 / 未付款 / 未交国际掉落 / 收国际中 …）一律不许再改回去。
+       事故：12-02 凌晨 02:10→03:10 「批量改状态」把 11.6 越南深夜大盘 10 件、
+             11.9 中午越南大盘 15 件从「可排发」误改成「已下单」，共 25 件直接掉出
+             排发清单 —— 货到了不会出现在排发名单里，等于漏发。
+       口径边界（别乱扩大）：
+         · 只锁「后台人工改状态」：单条编辑表单 / 批量改状态 / 零钱罐代扣 三处。
+         · 团员自己申请发货（index.html: 可排发 → 待发货）是必经流程，不拦。
+         · 自动链路方向是**进**可排发（国际运费审核通过 → 可排发），也不拦。 */
+    var KEPAI_STATUS = '可排发';
+    var KEPAI_ALLOW_NEXT = ['已排发'];          // 可排发唯一允许的去处
+    function isKepai(status) { return String(status || '').trim() === KEPAI_STATUS; }
+    function kepaiLockedMsg(next) {
+      return '已经是「可排发」，状态锁死了：只能改成「已排发」'
+        + (next ? '，不能改成「' + next + '」' : '') + '。';
+    }
+    function kepaiCanMoveTo(prev, next) {
+      if (!isKepai(prev)) return true;
+      var n = String(next || '').trim();
+      return n === KEPAI_STATUS || KEPAI_ALLOW_NEXT.indexOf(n) >= 0;
+    }
+
     // —— 囤货 / 3 个月到期 ——
     function _fmtDate(d){ var y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), dd=String(d.getDate()).padStart(2,'0'); return y+'-'+m+'-'+dd; }
     function todayISO(){ return _fmtDate(new Date()); }
@@ -5481,6 +5503,12 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
         const idx = RAW_ITEMS.findIndex(i => String(i.item_id || i.id) === String(editId));
         if (idx !== -1) {
           const prevStatus = RAW_ITEMS[idx].status;
+          /* 🔒 可排发锁（2026-12-02）：只改名字/价格/批次随便改，状态想往下退一律拦。
+             注意放在 _feeFixed 之后判断 —— 费用条目的「强制未付款」也算一次状态改动，
+             落到可排发的件上同样必须拦下，不能让守卫被名字规则绕过。 */
+          if (!kepaiCanMoveTo(prevStatus, status)) {
+            return showToast('🔒 ' + kepaiLockedMsg(status) + ' 其它字段照常可改，改完状态选回「可排发」再保存。');
+          }
           const patch = { name, cn, batch_name, price, quantity, country, status, image_url: imageUrl, order_date: orderDate, order_platform: orderPlatform };
           if (batch_id) { patch.batch_id = batch_id; patch.open_date = open_date; }
           RAW_ITEMS[idx] = { ...RAW_ITEMS[idx], ...patch };
@@ -5507,6 +5535,28 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     }
     window.saveItemForm = saveItemForm;
 
+    /* 🔒 可排发锁 · 状态下拉层：编辑一条「可排发」的谷子时，状态下拉只留
+       「可排发（当前）」和「已排发」两个选项 —— 让错的那一项根本选不到，
+       比事后弹一句「不能改」有用得多（团长的错都是手滑，不是不认字）。 */
+    function _statusSelectFullHtml() {
+      return STATUS_OPTIONS.map(function(o){ return '<option value="' + o.value + '">' + o.label + '</option>'; }).join('');
+    }
+    function _restoreStatusSelect() {
+      var sel = document.getElementById('inputStatus');
+      if (sel) sel.innerHTML = _statusSelectFullHtml();
+    }
+    function _lockStatusSelectForKepai(prevStatus) {
+      var sel = document.getElementById('inputStatus');
+      if (!sel) return;
+      _restoreStatusSelect();
+      if (!isKepai(prevStatus)) return;
+      sel.innerHTML = STATUS_OPTIONS.filter(function(o){
+        return o.value === KEPAI_STATUS || KEPAI_ALLOW_NEXT.indexOf(o.value) >= 0;
+      }).map(function(o){ return '<option value="' + o.value + '">' + o.label + '</option>'; }).join('');
+      sel.value = KEPAI_STATUS;
+    }
+    window._restoreStatusSelect = _restoreStatusSelect;
+
     function editItemByIndex(index) {
       const item = window.ITEM_CACHE[index];
       if (!item) return;
@@ -5525,6 +5575,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       document.getElementById('inputQuantity').value = item.quantity || 1;
       ensureSelectOption('inputCountry', item.country || '日本');
       ensureSelectOption('inputStatus', item.status || '未出荷');
+      _lockStatusSelectForKepai(item.status);   // 🔒 可排发：下拉只留 可排发/已排发
       document.getElementById('inputImageUrl').value = item.image_url || '';
       document.getElementById('inputOrderDate').value = item.order_date || '';
       document.getElementById('inputOrderPlatform').value = item.order_platform || '';
@@ -5560,6 +5611,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       const inputBatchSel = document.getElementById('inputBatchId');
       if (inputBatchSel) inputBatchSel.value = '';
       document.getElementById('inputCountry').value = '日本';
+      _restoreStatusSelect();                    // 🔒 先还原全量选项（上一条可能是可排发，只剩两项）
       document.getElementById('inputStatus').value = '未出荷';
       document.getElementById('inputImageUrl').value = '';
       setDefaultOrderDate();
@@ -6048,8 +6100,23 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
 
       if (actionType === 'status') {
         titleEl.innerText = '⚙️ 批量修改状态';
-        selectLabelEl.innerText = '请选择新状态：';
-        selectEl.innerHTML = STATUS_OPTIONS.map(function(opt){ return '<option value="' + opt.value + '">' + opt.label + '</option>'; }).join('');
+        /* 🔒 可排发锁：勾的全是可排发 → 下拉只留「已排发」。错的选项一开始就不该出现，
+           比点完再弹一句「不能改」有效 —— 12-02 那次就是下拉停在上次的「已下单」上。 */
+        var _kpSel = selected.filter(function (i) { return i && isKepai(i.status); });
+        var _allKp = selected.length > 0 && _kpSel.length === selected.length;
+        if (_allKp) {
+          selectLabelEl.innerText = '这 ' + _kpSel.length + ' 件都是「可排发」，只能改成：';
+          selectEl.innerHTML = STATUS_OPTIONS.filter(function(opt){ return KEPAI_ALLOW_NEXT.indexOf(opt.value) >= 0; })
+            .map(function(opt){ return '<option value="' + opt.value + '">' + opt.label + '</option>'; }).join('');
+        } else {
+          selectLabelEl.innerText = '请选择新状态：';
+          selectEl.innerHTML = STATUS_OPTIONS.map(function(opt){ return '<option value="' + opt.value + '">' + opt.label + '</option>'; }).join('');
+        }
+        if (_kpSel.length) {
+          descEl.innerHTML += '<div style="margin-top:6px; font-size:0.82rem; color:#b45309; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:5px 8px;">🔒 其中 <strong>'
+            + _kpSel.length + '</strong> 件已经是「可排发」，只能改成「已排发」'
+            + (_allKp ? '。' : '；改成别的状态时这 ' + _kpSel.length + ' 件会被跳过。') + '</div>';
+        }
       } else if (actionType === 'country') {
         titleEl.innerText = '🌍 批量修改地区';
         selectLabelEl.innerText = '请选择新地区 (country)：';
@@ -6190,16 +6257,36 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       const _actName = CURRENT_BATCH_ACTION_TYPE === 'status' ? '状态'
         : (CURRENT_BATCH_ACTION_TYPE === 'country' ? '地区' : '批次');
       const _who = selected.slice(0, 6).map(function (x) { return x.cn; }).filter(Boolean).join('、');
-      let _warn = '';
-      if (CURRENT_BATCH_ACTION_TYPE === 'status' && ['未付款', '未交', '已交定金'].indexOf(String(targetValue)) < 0) {
-        _warn = '\n\n⚠️ 改成「' + targetValue + '」后，带「补差/补款/代购费/运费」字样的费用条目会从团员端「交肾核算」里消失（那边只列 未付款 / 未交 / 已交定金）。';
+      /* 🔒 可排发锁（2026-12-02）：目标不是「已排发」时，勾选里的「可排发」一律不动。
+         全被锁死 → 一件都不写直接停；混合 → 只改其余件，跳过几件写进确认框里讲清楚。 */
+      let _target = selected;
+      let _kpLocked = [];
+      if (CURRENT_BATCH_ACTION_TYPE === 'status') {
+        _kpLocked = selected.filter(function (i) { return i && isKepai(i.status); });
+        if (_kpLocked.length && KEPAI_ALLOW_NEXT.indexOf(String(targetValue)) < 0) {
+          if (_kpLocked.length === selected.length) {
+            return showToast('🔒 勾选的 ' + _kpLocked.length + ' 件都已经是「可排发」，只能改成「已排发」，这次什么都没改。');
+          }
+          _target = selected.filter(function (i) { return !isKepai(i && i.status); });
+        }
       }
-      if (!confirm('确定把这 ' + selected.length + ' 件谷子的' + _actName + '改成「' + targetValue + '」吗？\n\n'
+      let _warn = '';
+      if (_kpLocked.length && KEPAI_ALLOW_NEXT.indexOf(String(targetValue)) < 0) {
+        const _kpWho = _kpLocked.slice(0, 6).map(function (x) { return x.cn; }).filter(Boolean).join('、');
+        _warn += '\n\n🔒 另有 ' + _kpLocked.length + ' 件已经是「可排发」'
+          + (_kpWho ? '（' + _kpWho + (_kpLocked.length > 6 ? ' 等' : '') + '）' : '')
+          + '，状态锁死了不能被改成「' + targetValue + '」，会被跳过。';
+      }
+      if (CURRENT_BATCH_ACTION_TYPE === 'status' && ['未付款', '未交', '已交定金'].indexOf(String(targetValue)) < 0) {
+        _warn += '\n\n⚠️ 改成「' + targetValue + '」后，带「补差/补款/代购费/运费」字样的费用条目会从团员端「交肾核算」里消失（那边只列 未付款 / 未交 / 已交定金）。';
+      }
+      if (!confirm('确定把这 ' + _target.length + ' 件谷子的' + _actName + '改成「' + targetValue + '」吗？\n\n'
         + _who + (selected.length > 6 ? ' 等' : '') + _warn)) return;
 
       if (CURRENT_BATCH_ACTION_TYPE === 'status') {
-        selected.forEach(function(i){ var prev = i.status; i.status = targetValue; ensureStockDate(i, prev); DIRTY_ITEM_IDS.add(String(i.item_id || i.id)); });
-        showToast('已成功将选中的 ' + selected.length + ' 件谷子状态修改为 [' + targetValue + ']！');
+        _target.forEach(function(i){ var prev = i.status; i.status = targetValue; ensureStockDate(i, prev); DIRTY_ITEM_IDS.add(String(i.item_id || i.id)); });
+        showToast('已成功将选中的 ' + _target.length + ' 件谷子状态修改为 [' + targetValue + ']！'
+          + (_target.length < selected.length ? ('（跳过 ' + (selected.length - _target.length) + ' 件可排发）') : ''));
       } else if (CURRENT_BATCH_ACTION_TYPE === 'country') {
         selected.forEach(function(i){ i.country = targetValue; DIRTY_ITEM_IDS.add(String(i.item_id || i.id)); });
         showToast('已成功将选中的 ' + selected.length + ' 件谷子地区修改为 [' + targetValue + ']！');
@@ -10254,7 +10341,9 @@ function _saveItems(){ if(!CURRENT_QUERY_KEY) return Promise.resolve(false); ret
       if (pick.kind === 'item') {
         target.piggy_paid = _piggyR2((Number(target.piggy_paid) || 0) + amt);
         if (target.piggy_paid >= _piggyR2((Number(target.price) || 0) * (Number(target.quantity) || 1)) - 0.005) {
-          target.status = '已下单';
+          /* 🔒 可排发锁：钱照扣、支付方式照记，但状态不许被踩回「已下单」
+             （12-02 事故同源 —— 可排发的件一退回去就从排发清单里消失）。 */
+          if (!isKepai(target.status)) target.status = '已下单';
           target.pay_method = '零钱罐';
           target.paid_at = nowCN;
         }
