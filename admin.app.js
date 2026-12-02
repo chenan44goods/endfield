@@ -5543,13 +5543,19 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     }
     function _restoreStatusSelect() {
       var sel = document.getElementById('inputStatus');
-      if (sel) sel.innerHTML = _statusSelectFullHtml();
+      if (!sel) return;
+      /* ⚠️ 重写 innerHTML 会把选中值冲回第一项（未出荷）—— 必须自己记下再放回去。
+         2026-12-02 踩过：编辑一条「已下单」，下拉被重置成「未出荷」，一点保存就把状态改了。 */
+      var want = String(sel.value || '');
+      sel.innerHTML = _statusSelectFullHtml();
+      if (want) sel.value = want;
     }
     function _lockStatusSelectForKepai(prevStatus) {
       var sel = document.getElementById('inputStatus');
       if (!sel) return;
+      var want = String(sel.value || prevStatus || '');
       _restoreStatusSelect();
-      if (!isKepai(prevStatus)) return;
+      if (!isKepai(prevStatus)) { if (want) sel.value = want; return; }
       sel.innerHTML = STATUS_OPTIONS.filter(function(o){
         return o.value === KEPAI_STATUS || KEPAI_ALLOW_NEXT.indexOf(o.value) >= 0;
       }).map(function(o){ return '<option value="' + o.value + '">' + o.label + '</option>'; }).join('');
