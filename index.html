@@ -1847,7 +1847,7 @@
                位置放在「金额」和「转账截图」中间，正好是团员要掏钱转账的那一步。 -->
           <div class="field">
             <label>扫码转账</label>
-            <img src="images/piggy_pay_qr.jpg" alt="山团团微信存肾专用收款码" decoding="async"
+            <img id="piggyQrImg" src="images/piggy_pay_qr.jpg" onerror="if(this.getAttribute('data-custom')==='1'){this.removeAttribute('data-custom');this.src='images/piggy_pay_qr.jpg';}" alt="山团团微信存肾专用收款码" decoding="async"
                  style="display:block; width:100%; height:auto; margin-top:4px; border:1px solid rgba(33,33,33,0.16); background:#141414;">
             <div style="font-size:12px; color:var(--ink-soft); margin-top:8px; line-height:1.85;">
               📱 <b>长按图片识别二维码</b>，或用另一台手机扫。<br>
@@ -3143,6 +3143,7 @@
       }
     }
     let QR_MAP = null;   // batch_key -> 存储里的对象路径
+    let QR_MAP_UPD = null;   // batch_key -> updated_at（给零钱罐二维码拼 ?v= 破缓存）
 
     /* 批次名归一化：必须与机器人 batch_payment._batch_key() 完全一致，
        否则「9.14 ax通贩」与「9.14ax通贩」会取不到同一张收款码。 */
@@ -3242,14 +3243,17 @@
 
     async function loadQrMap(){
       if (QR_MAP) return QR_MAP;
-      QR_MAP = {};
+      QR_MAP = {}; QR_MAP_UPD = {};
       try {
         const h = { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON };
-        const res = await sbFetch('/rest/v1/qr_codes?select=batch_key,object_path', { headers: h });
+        const res = await sbFetch('/rest/v1/qr_codes?select=batch_key,object_path,updated_at', { headers: h });
         if (res.ok) {
           const rows = await res.json();
           (Array.isArray(rows) ? rows : []).forEach(function(r){
-            if (r && r.batch_key) QR_MAP[String(r.batch_key)] = String(r.object_path || '');
+            if (r && r.batch_key){
+              QR_MAP[String(r.batch_key)] = String(r.object_path || '');
+              if (r.updated_at) QR_MAP_UPD[String(r.batch_key)] = String(r.updated_at);
+            }
           });
         }
       } catch(e){ /* 拉不到就静默不显示码，绝不影响交款主流程 */ }
@@ -3262,6 +3266,33 @@
       const safe = String(p).split('/').map(encodeURIComponent).join('/');
       return sbUrl('/storage/v1/object/public/' + QR_BUCKET + '/' + safe);
     }
+
+    /* 🐷 零钱罐收款码（2026-12-16 团长要能自己换）：后台「收款码」页可上传替换，存 qr_codes 保留 key '__piggy__'；
+       没上传就继续显示随仓库带的那张旧图（HTML 里 <img id="piggyQrImg"> 的默认 src），拉不到也绝不裂图。 */
+    const PIGGY_QR_KEY = '__piggy__';
+    function piggyQrUrl(){
+      if (!QR_MAP) return '';
+      const p = QR_MAP[PIGGY_QR_KEY];
+      if (!p) return '';
+      const safe = String(p).split('/').map(encodeURIComponent).join('/');
+      let u = sbUrl('/storage/v1/object/public/' + QR_BUCKET + '/' + safe);
+      const upd = QR_MAP_UPD && QR_MAP_UPD[PIGGY_QR_KEY];
+      if (upd) u += '?v=' + encodeURIComponent(upd);
+      return u;
+    }
+    async function loadPiggyQr(){
+      try {
+        await loadQrMap();
+        const img = document.getElementById('piggyQrImg');
+        const u = piggyQrUrl();
+        if (!img || !u) return;
+        if (img.getAttribute('src') !== u){
+          img.setAttribute('data-custom', '1');
+          img.src = u;
+        }
+      } catch(e){ /* 拉不到就继续用自带旧图 */ }
+    }
+    window.loadPiggyQr = loadPiggyQr;
 
     function parseImgData(row){
       let d = row && row.image_data;
@@ -4108,6 +4139,7 @@
     window.piggyDebouncedLoad = piggyDebouncedLoad;
 
     async function loadPiggyPanel(){
+      loadPiggyQr();
       const keyEl = document.getElementById('panelKey');
       const cnEl = document.getElementById('panelCn');
       const key = (keyEl ? keyEl.value : '').trim();

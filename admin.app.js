@@ -696,6 +696,12 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     var _qrPendingTarget = null;    // 正在等选文件的批次
     var _qrUploading = false;
 
+    /* 🐷 零钱罐收款码（2026-12-16 团长要能自己换）：借 qr_codes 表 + pay-qr 桶存一条保留记录，
+       key 固定 '__piggy__'（任何真实批次名都不会长这样）。收款码页顶部单独一张卡，不进批次列表/筛选。
+       团员端存钱页优先读它；没上传时继续用随仓库带的那张旧图。 */
+    var PIGGY_QR_KEY = '__piggy__';
+    var PIGGY_QR_OBJ_BASE = 'qr_piggy_bank';
+
     /* 与机器人 clean_str 完全一致：去首尾空白 / 全角空格→空 / ·・•。．→. / 转小写 */
     function _qrCleanStr(s){
       return String(s == null ? '' : s).trim()
@@ -764,6 +770,11 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     }
 
     /* 与机器人 _qr_web_name 完全一致 */
+    function _qrExtOf(mime){
+      var extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+      return extMap[String(mime || '').split(';')[0].trim().toLowerCase()] || 'jpg';
+    }
+
     function _qrWebName(batchName, mime){
       var bkey = _qrBatchKey(batchName);
       var slug = String(batchName == null ? '' : batchName)
@@ -826,9 +837,108 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     }
     window.loadQrCodes = loadQrCodes;
 
+    /* 🐷 零钱罐收款码卡片（固定在收款码页最上面，不参与批次搜索/排序/折叠） */
+    function renderPiggyQrBox(){
+      var pbox = document.getElementById('qrPiggyBox');
+      if (!pbox) return;
+      if (!QR_CODES_LOADED || QR_CODES_ERROR){ pbox.innerHTML = ''; return; }
+      var rec = (QR_CODES_MAP || {})[PIGGY_QR_KEY];
+      var path = rec ? String(rec.object_path || '') : '';
+      var upd = rec ? String(rec.updated_at || '') : '';
+      var thumb, meta;
+      if (path){
+        var u = _qrObjectUrl(path, upd);
+        thumb = '<img src="' + _qrEsc(u.url) + '" data-orig="' + _qrEsc(u.orig) + '" onerror="imgFallback(this)" style="width:100%; height:100%; object-fit:contain; background:#fff;" alt="零钱罐收款码">';
+        meta = '<span style="color:#15803d; font-weight:600;">✅ 已上传，团员端存钱页正在用这张</span>' + (upd ? '（' + _qrEsc(_qrFmtTime(upd)) + ' 更新）' : '');
+      } else {
+        thumb = '<span style="font-size:0.72rem; color:var(--text-muted); text-align:center; line-height:1.3;">默认<br>旧图</span>';
+        meta = '还没上传 —— 团员端现在显示的是网站自带的那张旧图（images/piggy_pay_qr.jpg）';
+      }
+      var btns = '<button class="btn ' + (path ? 'btn-secondary' : 'btn-primary') + '" style="padding:6px 12px; font-size:0.82rem; white-space:nowrap;" onclick="qrPickPiggy()">' + (path ? '更换' : '上传零钱罐收款码') + '</button>';
+      if (path){
+        btns += '<button class="btn btn-danger" style="padding:6px 12px; font-size:0.82rem; white-space:nowrap; margin-left:6px;" onclick="qrAskPiggyDelete()">🗑 删除</button>';
+      }
+      var delBox = '';
+      if (path){
+        delBox = '<div id="qrPiggyDelBox" style="display:none; margin-top:10px; border:1px solid #fecaca; background:#fef2f2; border-radius:8px; padding:10px 12px;">' +
+          '<div style="font-size:0.85rem; color:#b91c1c; line-height:1.85;">确定撤下零钱罐收款码？<br>撤下后团员存钱页会<b>退回网站自带的那张旧收款码</b>（不是清空）。</div>' +
+          '<div style="margin-top:9px; display:flex; gap:8px; flex-wrap:wrap;">' +
+            '<button class="btn btn-danger" style="padding:6px 14px; font-size:0.82rem;" onclick="qrConfirmPiggyDelete()">确认撤下</button>' +
+            '<button class="btn btn-secondary" style="padding:6px 14px; font-size:0.82rem;" onclick="qrHidePiggyDelete()">取消</button>' +
+          '</div></div>';
+      }
+      pbox.innerHTML = '<div style="border:1px solid #d8b4fe; background:#faf5ff; border-radius:8px; padding:10px 12px;">' +
+        '<div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">' +
+          '<div style="flex:0 0 76px; width:76px; height:76px; border-radius:6px; overflow:hidden; border:1px solid var(--border); background:#fff; display:flex; align-items:center; justify-content:center;">' + thumb + '</div>' +
+          '<div style="flex:1 1 200px; min-width:0;">' +
+            '<div style="font-weight:700; word-break:break-all;">🐷 零钱罐收款码 <span style="font-size:0.72rem; font-weight:400; color:var(--text-muted);">（团员「存进零钱罐」页面那张 · 本站单独一份）</span></div>' +
+            '<div style="font-size:0.78rem; color:var(--text-muted); margin-top:3px; line-height:1.7; word-break:break-all;">' + meta + '</div>' +
+          '</div>' +
+          '<div style="flex:0 0 auto; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">' + btns + '</div>' +
+        '</div>' + delBox +
+      '</div>';
+    }
+    window.renderPiggyQrBox = renderPiggyQrBox;
+
+    function qrPickPiggy(){
+      _qrPendingTarget = { key: PIGGY_QR_KEY, name: '零钱罐收款码', objBase: PIGGY_QR_OBJ_BASE, piggy: true };
+      var inp = document.getElementById('qrFileInput');
+      if (!inp) return;
+      inp.value = '';
+      inp.click();
+    }
+    window.qrPickPiggy = qrPickPiggy;
+
+    function qrAskPiggyDelete(){
+      var b = document.getElementById('qrPiggyDelBox');
+      if (b) b.style.display = 'block';
+    }
+    window.qrAskPiggyDelete = qrAskPiggyDelete;
+
+    function qrHidePiggyDelete(){
+      var b = document.getElementById('qrPiggyDelBox');
+      if (b) b.style.display = 'none';
+    }
+    window.qrHidePiggyDelete = qrHidePiggyDelete;
+
+    async function qrConfirmPiggyDelete(){
+      var btn = document.querySelector('#qrPiggyDelBox button');
+      if (btn){ btn.disabled = true; btn.innerText = '正在撤下…'; }
+      var ok = await qrDeleteCodeByKey(PIGGY_QR_KEY, '零钱罐收款码');
+      if (!ok && btn){ btn.disabled = false; btn.innerText = '确认撤下'; }
+    }
+    window.qrConfirmPiggyDelete = qrConfirmPiggyDelete;
+
+    /* 按 key 删一条收款码（先删表行再清桶图，和批次撤码同一套顺序；只给零钱罐卡片用，批次那套没动） */
+    async function qrDeleteCodeByKey(key, label){
+      var prev = (QR_CODES_MAP || {})[key] || {};
+      var objPath = String(prev.object_path || '');
+      try {
+        var dr = await supabaseClient.from('qr_codes').delete().eq('batch_key', key).select('batch_key');
+        if (dr.error) throw dr.error;
+        if (!dr.data || !dr.data.length) throw new Error('数据库没有真的删掉（可能是权限不足），收款码仍在线上');
+        var rmErr = '';
+        try {
+          if (objPath){
+            var sr = await supabaseClient.storage.from('pay-qr').remove([objPath]);
+            if (sr && sr.error) rmErr = sr.error.message || String(sr.error);
+          }
+        } catch (e2){ rmErr = (e2 && e2.message) ? e2.message : String(e2); }
+        if (QR_CODES_MAP) delete QR_CODES_MAP[key];
+        QR_CODES_LOADED = true;
+        renderQrCodes();
+        showToast('✅ 已撤下「' + label + '」' + (rmErr ? '（桶里的图没删干净：' + rmErr + '，不影响使用）' : ''));
+        return true;
+      } catch (err){
+        showToast('❌ 撤下失败：' + ((err && err.message) ? err.message : err));
+        return false;
+      }
+    }
+
     function renderQrCodes(){
       var box = document.getElementById('qrCodesList');
       if (!box) return;
+      renderPiggyQrBox();
       var sum = document.getElementById('qrCodesSummary');
       if (!QR_CODES_LOADED){
         if (sum) sum.innerHTML = '';
@@ -889,7 +999,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
           if (_qrIsPendingStatus(mem[mi] && mem[mi].status)){ if (seen[k]) seen[k].pending++; }
         }
       });
-      Object.keys(map).forEach(function(k){ var r = map[k] || {}; addBatch(r.batch_name || k, '历史存档', k); });
+      Object.keys(map).forEach(function(k){ if (k === PIGGY_QR_KEY) return; var r = map[k] || {}; addBatch(r.batch_name || k, '历史存档', k); });
 
       rows.sort(function(a, b){
         var am = a.path ? 1 : 0, bm = b.path ? 1 : 0;
@@ -1076,7 +1186,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       _qrUploading = true;
       try {
         showToast('⏳ 正在上传「' + target.name + '」的收款码…');
-        var objName = _qrWebName(target.name, ct);      // 永远用规范名（与机器人一致）
+        var objName = target.objBase ? (target.objBase + '.' + _qrExtOf(ct)) : _qrWebName(target.name, ct);      // 批次码永远用规范名（与机器人一致）；零钱罐码用固定前缀
         var prev = (QR_CODES_MAP || {})[target.key];
         var oldPath = (prev && prev.object_path && String(prev.object_path) !== objName) ? String(prev.object_path) : '';
         var up = await supabaseClient.storage.from('pay-qr')
@@ -1092,7 +1202,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
         if (oldPath){ try { await supabaseClient.storage.from('pay-qr').remove([oldPath]); } catch (e2) {} }
         QR_CODES_LOADED = true;
         renderQrCodes();
-        showToast('✅ 「' + target.name + '」的收款码已挂上，团员自查页立刻可见');
+        showToast(target.piggy ? '✅ 零钱罐收款码已更新，团员存钱页立刻生效' : ('✅ 「' + target.name + '」的收款码已挂上，团员自查页立刻可见'));
       } catch (err){
         showToast('❌ 上传失败：' + ((err && err.message) ? err.message : err));
       } finally { _qrUploading = false; }
@@ -1109,7 +1219,8 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       tabDispatch:  ['排发工作台', 'DISPATCH'],
       tabCalc:      ['算账中心',   'ACCOUNTING'],
       tabPayStats:  ['收款对账',   'PAYMENT STATS'],
-      tabFeedback:  ['反馈与团务', 'FEEDBACK']
+      tabFeedback:  ['反馈与团务', 'FEEDBACK'],
+      tabBundleNotice: ['上捆通知', 'BUNDLE NOTICE']
     };
     function setPageTitle(zh, en) {
       var h = document.getElementById('pageTitle');
@@ -1133,6 +1244,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       if (tabId === 'tabDispatch') renderDispatchWorkbench();
       if (tabId === 'tabLogs') renderTransferLogs();
       if (tabId === 'tabFeedback') renderFeedbackList();
+      if (tabId === 'tabBundleNotice') loadBundleNotices();
       if (tabId === 'tabPayStats') renderPayStats();
       if (tabId === 'tabPayReview') renderPayReview();
       if (tabId === 'tabQrCodes') renderQrCodes();
@@ -10801,3 +10913,274 @@ function importLedger(e){
   rd.readAsArrayBuffer(file);
   }
   
+
+/* ============================================================
+   📮 上捆通知名单（2026-12-15 新增）
+   后台按期录入需要上捆的 CN → 存表 bundle_notices；
+   机器人在 QQ 收到 /上捆通知 时读这张表，逐个单独发邮件。
+   字段：id / query_key / title / cns(jsonb 数组) / sent_at / sent_ok / sent_fail / sent_missing
+   ============================================================ */
+var BUNDLE_NOTICE_ROWS = [];
+var BUNDLE_NOTICE_EDIT_ID = null;
+var BUNDLE_NOTICE_LOADED = false;
+var _BN_SPLIT = /[\r\n,，、;；\t ]+/;
+
+function _bnEsc(s){
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+window._bnEsc = _bnEsc;
+
+/* 一行一个 / 逗号 / 空格 / 顿号 都认；去空、去重（保留第一次出现的顺序） */
+function _bnParseCns(text){
+  var seen = {}, out = [];
+  String(text || '').split(_BN_SPLIT).forEach(function(x){
+    var cn = x.trim();
+    if (!cn || seen[cn]) return;
+    seen[cn] = 1; out.push(cn);
+  });
+  return out;
+}
+window._bnParseCns = _bnParseCns;
+
+function _bnRowCns(r){
+  var raw = r && r.cns;
+  if (typeof raw === 'string'){
+    try { raw = JSON.parse(raw); } catch(e){ raw = raw.split(_BN_SPLIT); }
+  }
+  if (!Array.isArray(raw)) return [];
+  var seen = {}, out = [];
+  raw.forEach(function(x){
+    var cn = String(x == null ? '' : x).trim();
+    if (cn && !seen[cn]){ seen[cn] = 1; out.push(cn); }
+  });
+  return out;
+}
+
+function _bnFmtTime(s){
+  if (!s) return '';
+  try {
+    var d = new Date(s);
+    if (isNaN(d.getTime())) return String(s);
+    return d.toLocaleString('zh-CN', { hour12: false });
+  } catch(e){ return String(s); }
+}
+
+function _bnUpdateParseStat(){
+  var ta = document.getElementById('bundleNoticeCns');
+  var el = document.getElementById('bundleNoticeParseStat');
+  if (!ta || !el) return;
+  var n = _bnParseCns(ta.value).length;
+  el.textContent = n ? ('已识别 ' + n + ' 个 CN（自动去重）') : '还没填 CN';
+}
+window._bnUpdateParseStat = _bnUpdateParseStat;
+
+function _bnSetMsg(t){ var el = document.getElementById('bundleNoticeSaveMsg'); if (el) el.textContent = t || ''; }
+
+async function loadBundleNotices(){
+  var box = document.getElementById('bundleNoticeList');
+  if (!box) return;
+  if (!BUNDLE_NOTICE_LOADED){
+    box.innerHTML = '<div style="padding:14px; text-align:center; color:var(--text-muted);">正在读取…</div>';
+  }
+  try {
+    var res = await supabaseClient.from('bundle_notices').select('*')
+      .eq('query_key', CURRENT_QUERY_KEY).order('created_at', { ascending: false });
+    if (res.error){
+      var emsg = res.error.message || String(res.error);
+      var ecode = String(res.error.code || '');
+      if (ecode === 'PGRST205' || emsg.indexOf('Could not find the table') !== -1 || emsg.indexOf('does not exist') !== -1){
+        BUNDLE_NOTICE_ROWS = []; BUNDLE_NOTICE_LOADED = true;
+        box.innerHTML = '<div style="padding:14px; color:#b45309; line-height:1.8;">⚠️ 上捆通知表还没建。<br>请团长在 Supabase SQL Editor 跑一次《上捆通知_建表.sql》（正式站 / 粥团 两个库各跑一次），再回来点「🔄 刷新」。</div>';
+        return;
+      }
+      throw new Error(emsg);
+    }
+    BUNDLE_NOTICE_ROWS = Array.isArray(res.data) ? res.data : [];
+    BUNDLE_NOTICE_LOADED = true;
+    renderBundleNotices();
+  } catch (err){
+    box.innerHTML = '<div style="padding:14px; color:#dc2626;">读取上捆通知失败：' + _bnEsc(err && err.message ? err.message : err) + '</div>';
+  }
+}
+window.loadBundleNotices = loadBundleNotices;
+
+function renderBundleNotices(){
+  var box = document.getElementById('bundleNoticeList');
+  if (!box) return;
+  if (!BUNDLE_NOTICE_ROWS.length){
+    box.innerHTML = '<div style="padding:14px; text-align:center; color:var(--text-muted);">还没有录入过任何一期上捆名单。</div>';
+    return;
+  }
+  var html = '';
+  BUNDLE_NOTICE_ROWS.forEach(function(r, i){
+    var cns = _bnRowCns(r);
+    var title = String(r.title == null ? '' : r.title).trim() || '（未填期次名）';
+    var status;
+    if (r.sent_at){
+      status = '✅ 已发：' + _bnEsc(_bnFmtTime(r.sent_at)) +
+        ' ｜ 成功 ' + Number(r.sent_ok || 0) + ' ／ 失败 ' + Number(r.sent_fail || 0) +
+        ' ／ 没邮箱 ' + Number(r.sent_missing || 0);
+    } else {
+      status = '🕐 还没发（QQ 里发 /上捆通知 就会发最新一期）';
+    }
+    var chips = cns.map(function(cn){
+      return '<span style="display:inline-block; margin:0 6px 6px 0; padding:2px 8px; border:1px solid #e2e8f0; border-radius:999px; background:#f8fafc; font-size:0.8rem;">' + _bnEsc(cn) + '</span>';
+    }).join('');
+    var editing = (BUNDLE_NOTICE_EDIT_ID === String(r.id));
+    html += '<div style="border:1px solid ' + (editing ? '#f59e0b' : 'var(--border,#e5e7eb)') + '; border-radius:10px; padding:12px 14px; background:#fff;">'
+      + '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">'
+      +   '<div style="font-weight:700; font-size:0.95rem; word-break:break-all;">' + _bnEsc(title)
+      +     '<span style="font-weight:400; color:var(--text-muted); font-size:0.82rem;"> · ' + cns.length + ' 人</span></div>'
+      +   '<div style="display:flex; gap:6px; flex-wrap:wrap;">'
+      +     '<button class="btn btn-secondary" style="padding:4px 10px; font-size:0.8rem;" onclick="bundleNoticeToggle(' + i + ')">查看名单</button>'
+      +     '<button class="btn btn-secondary" style="padding:4px 10px; font-size:0.8rem;" onclick="bundleNoticeCopy(' + i + ')">📋 复制名单</button>'
+      +     '<button class="btn btn-secondary" style="padding:4px 10px; font-size:0.8rem;" onclick="bundleNoticeStartEdit(' + i + ')">编辑</button>'
+      +     '<button class="btn btn-danger" style="padding:4px 10px; font-size:0.8rem;" onclick="bundleNoticeAskDelete(' + i + ')">删除</button>'
+      +   '</div>'
+      + '</div>'
+      + '<div style="margin-top:6px; font-size:0.82rem; color:var(--text-muted);">创建：' + _bnEsc(_bnFmtTime(r.created_at)) + ' ｜ ' + status + '</div>'
+      + '<div id="bundleNoticeCnsBox_' + i + '" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed #e2e8f0;">'
+      +   (chips || '<span style="color:var(--text-muted); font-size:0.82rem;">（名单为空）</span>')
+      + '</div>'
+      + '<div id="bundleNoticeDelBox_' + i + '" style="display:none; margin-top:10px; padding:8px 12px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; font-size:0.84rem; color:#991b1b;">'
+      +   '确定删除「' + _bnEsc(title) + '」这一期吗？删了不能恢复（已经发出去的邮件不受影响）。'
+      +   '<div style="margin-top:8px; display:flex; gap:8px; justify-content:flex-end;">'
+      +     '<button class="btn btn-secondary" style="padding:4px 10px; font-size:0.8rem;" onclick="bundleNoticeCancelDelete(' + i + ')">取消</button>'
+      +     '<button class="btn btn-danger" style="padding:4px 10px; font-size:0.8rem;" onclick="bundleNoticeConfirmDelete(' + i + ', this)">确认删除</button>'
+      +   '</div>'
+      + '</div>'
+      + '</div>';
+  });
+  box.innerHTML = html;
+}
+window.renderBundleNotices = renderBundleNotices;
+
+function bundleNoticeToggle(i){
+  var box = document.getElementById('bundleNoticeCnsBox_' + i);
+  if (box) box.style.display = (box.style.display === 'block') ? 'none' : 'block';
+}
+window.bundleNoticeToggle = bundleNoticeToggle;
+
+function _bnCopyFallback(text, done){
+  try {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+    document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta); done();
+  } catch(e){ showToast('复制失败，请手动选中名单复制'); }
+}
+
+function bundleNoticeCopy(i){
+  var r = BUNDLE_NOTICE_ROWS[i];
+  if (!r) return showToast('列表已刷新，请重新点一次');
+  var cns = _bnRowCns(r);
+  if (!cns.length) return showToast('这一期名单是空的');
+  var text = cns.join('\n');
+  var done = function(){ showToast('✅ 已复制 ' + cns.length + ' 个 CN'); };
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done, function(){ _bnCopyFallback(text, done); });
+  } else { _bnCopyFallback(text, done); }
+}
+window.bundleNoticeCopy = bundleNoticeCopy;
+
+function bundleNoticeStartEdit(i){
+  var r = BUNDLE_NOTICE_ROWS[i];
+  if (!r) return showToast('列表已刷新，请重新点一次');
+  BUNDLE_NOTICE_EDIT_ID = String(r.id);
+  var t = document.getElementById('bundleNoticeTitle'); if (t) t.value = String(r.title || '');
+  var ta = document.getElementById('bundleNoticeCns'); if (ta) ta.value = _bnRowCns(r).join('\n');
+  var nm = String(r.title || '').trim() || '未填期次名';
+  var hint = document.getElementById('bundleNoticeEditHint');
+  if (hint){ hint.style.display = 'block'; hint.textContent = '✏️ 正在编辑「' + nm + '」—— 改完点「保存修改」；不想改了点「取消编辑」。'; }
+  var cancel = document.getElementById('bundleNoticeCancelBtn'); if (cancel) cancel.style.display = '';
+  var saveBtn = document.getElementById('bundleNoticeSaveBtn'); if (saveBtn) saveBtn.textContent = '保存修改';
+  _bnSetMsg(''); _bnUpdateParseStat();
+  renderBundleNotices();
+  try { document.getElementById('bundleNoticeTitle').focus(); } catch(e){}
+}
+window.bundleNoticeStartEdit = bundleNoticeStartEdit;
+
+function cancelBundleNoticeEdit(){
+  BUNDLE_NOTICE_EDIT_ID = null;
+  var t = document.getElementById('bundleNoticeTitle'); if (t) t.value = '';
+  var ta = document.getElementById('bundleNoticeCns'); if (ta) ta.value = '';
+  var hint = document.getElementById('bundleNoticeEditHint'); if (hint){ hint.style.display = 'none'; hint.textContent = ''; }
+  var cancel = document.getElementById('bundleNoticeCancelBtn'); if (cancel) cancel.style.display = 'none';
+  var saveBtn = document.getElementById('bundleNoticeSaveBtn'); if (saveBtn) saveBtn.textContent = '保存本期';
+  _bnSetMsg(''); _bnUpdateParseStat();
+  renderBundleNotices();
+}
+window.cancelBundleNoticeEdit = cancelBundleNoticeEdit;
+
+async function saveBundleNotice(){
+  var titleEl = document.getElementById('bundleNoticeTitle');
+  var cnsEl = document.getElementById('bundleNoticeCns');
+  var btn = document.getElementById('bundleNoticeSaveBtn');
+  var title = (titleEl && titleEl.value || '').trim();
+  var cns = _bnParseCns(cnsEl && cnsEl.value || '');
+  if (!title){ _bnSetMsg('⚠️ 请先填期次名'); showToast('请先填期次名'); try{ titleEl.focus(); }catch(e){} return; }
+  if (!cns.length){ _bnSetMsg('⚠️ 名单是空的，至少填一个 CN'); showToast('名单是空的，至少填一个 CN'); try{ cnsEl.focus(); }catch(e){} return; }
+  var editingId = BUNDLE_NOTICE_EDIT_ID;
+  var dup = BUNDLE_NOTICE_ROWS.filter(function(r){
+    return String(r.id) !== String(editingId) && String(r.title || '').trim() === title;
+  })[0];
+  if (dup){ _bnSetMsg('⚠️ 已经有一期同名「' + title + '」了，换个期次名，或者去列表里编辑那一期'); showToast('已有同名的一期，换个名字'); return; }
+  if (btn){ btn.disabled = true; btn.textContent = '正在保存…'; }
+  _bnSetMsg('');
+  try {
+    var nowIso = new Date().toISOString();
+    var res;
+    if (editingId){
+      res = await supabaseClient.from('bundle_notices')
+        .update({ title: title, cns: cns, updated_at: nowIso })
+        .eq('id', editingId).eq('query_key', CURRENT_QUERY_KEY).select('id,title,cns');
+    } else {
+      res = await supabaseClient.from('bundle_notices')
+        .insert({ query_key: CURRENT_QUERY_KEY, title: title, cns: cns })
+        .select('id,title,cns');
+    }
+    if (res.error) throw new Error(res.error.message || String(res.error));
+    if (!res.data || !res.data.length) throw new Error('数据库没有返回写入结果（可能是登录态失效 / 权限不足）');
+    cancelBundleNoticeEdit();
+    await loadBundleNotices();
+    showToast('✅ 已保存「' + title + '」（' + cns.length + ' 人）');
+  } catch (err){
+    _bnSetMsg('❌ 保存失败：' + (err && err.message ? err.message : err));
+    showToast('❌ 保存失败');
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = BUNDLE_NOTICE_EDIT_ID ? '保存修改' : '保存本期'; }
+  }
+}
+window.saveBundleNotice = saveBundleNotice;
+
+function bundleNoticeAskDelete(i){
+  var box = document.getElementById('bundleNoticeDelBox_' + i);
+  if (box) box.style.display = 'block';
+}
+window.bundleNoticeAskDelete = bundleNoticeAskDelete;
+
+function bundleNoticeCancelDelete(i){
+  var box = document.getElementById('bundleNoticeDelBox_' + i);
+  if (box) box.style.display = 'none';
+}
+window.bundleNoticeCancelDelete = bundleNoticeCancelDelete;
+
+async function bundleNoticeConfirmDelete(i, btn){
+  var r = BUNDLE_NOTICE_ROWS[i];
+  if (!r) return showToast('列表已刷新，请重新点一次');
+  if (btn){ btn.disabled = true; btn.textContent = '正在删除…'; }
+  try {
+    /* ⚠️ 必须 .select() 回读被删的行：权限不足时 PostgREST 会「静默成功」（返回空数组） */
+    var res = await supabaseClient.from('bundle_notices').delete()
+      .eq('id', r.id).eq('query_key', CURRENT_QUERY_KEY).select('id');
+    if (res.error) throw new Error(res.error.message || String(res.error));
+    if (!res.data || !res.data.length) throw new Error('没有真的删掉（可能登录态失效 / 权限不足）');
+    if (BUNDLE_NOTICE_EDIT_ID === String(r.id)) cancelBundleNoticeEdit();
+    await loadBundleNotices();
+    showToast('✅ 已删除这一期');
+  } catch (err){
+    if (btn){ btn.disabled = false; btn.textContent = '确认删除'; }
+    showToast('❌ 删除失败：' + (err && err.message ? err.message : err));
+  }
+}
+window.bundleNoticeConfirmDelete = bundleNoticeConfirmDelete;
