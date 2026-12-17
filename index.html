@@ -1710,6 +1710,16 @@
         <div class="entry-line"></div>
       </div>
 
+      <!-- ❓ 问题箱（2026-12-17 团长需求）：团员集中提问（必须带上自己的 CN）→ 团长在后台集中回复，公开可见 -->
+      <div class="entry" onclick="openPanel('qa')">
+        <div class="entry-icon"><svg class="lucide-ic" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></div>
+        <div class="entry-meta">
+          <div class="entry-sub">AS / Q &amp; A</div>
+          <div class="entry-name">问题箱</div>
+        </div>
+        <div class="entry-line"></div>
+      </div>
+
       <!-- 匿名拍卖（2026-11-10）：有进行中的拍卖才浮出，平时首屏仍是原来 6 张卡 -->
       <div class="entry" id="aucEntry" style="display:none;" onclick="aucOpen()">
         <div class="entry-icon"><svg class="lucide-ic" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6"/><path d="M4 20l7-7"/><path d="M11 7l6 6"/><path d="M3 21h6"/><path d="M9 3l12 12-3 3L6 6z"/></svg></div>
@@ -1821,6 +1831,37 @@
               </button>
               <div id="fbReplyResult" style="display:none; margin-top:16px;"></div>
             </div>
+          </div>
+        </div>
+
+        <!-- ❓ 问题箱（2026-12-17 团长需求）：必须带上自己 CN（取登录身份，只读），团长在后台集中回复、公开可见 -->
+        <div id="qaFields" style="display:none;">
+          <div style="margin-top: 4px;">
+            <div style="font-size:0.8rem; font-weight:600; letter-spacing:1px; color:var(--ink);">ASK A QUESTION · 我要提问</div>
+            <div style="font-size:12px; line-height:1.8; color:var(--ink-soft); margin-top:6px;">
+              有问题就在这里问，团长会集中回复在下面，大家都能看到。<br>
+              提问<b>必须带上你的 CN</b>：下面自动使用你登录时的 CN。
+            </div>
+          </div>
+          <div class="field" style="margin-top: 16px;">
+            <label for="qaCn">CN · 圈名（来自登录，必带）</label>
+            <input id="qaCn" readonly placeholder="未登录" autocomplete="off" style="opacity:0.92; cursor:default;">
+          </div>
+          <div class="field">
+            <label for="qaContent">你的问题 *</label>
+            <textarea id="qaContent" rows="4" maxlength="500" placeholder="把问题写清楚一点，例如：这批谷子大概什么时候发货？" oninput="qaCountUpdate()" style="width:100%; border:none; border-bottom:1px solid var(--ink-soft); background:transparent; padding:10px 4px; font-size:16px; color:var(--ink); outline:none; font-family:var(--sans); resize:vertical; line-height:1.7;"></textarea>
+            <div id="qaCount" style="font-size:11px; color:var(--ink-soft); text-align:right; margin-top:4px;">0 / 500</div>
+          </div>
+          <button class="panel-btn" id="qaSubmitBtn" onclick="submitQa()">
+            <span class="scan"></span>
+            <span>SUBMIT QUESTION</span>
+          </button>
+          <div id="qaSubmitResult" style="display:none;"></div>
+
+          <div style="margin-top: 32px;">
+            <div style="font-size:0.8rem; font-weight:600; letter-spacing:1px; color:var(--ink);">Q &amp; A · 大家都在问</div>
+            <div style="font-size:12px; line-height:1.8; color:var(--ink-soft); margin-top:6px;">最新提问在最上面；团长回复后会直接显示在问题下面。</div>
+            <div id="qaList" style="margin-top:12px;"></div>
           </div>
         </div>
 
@@ -2287,7 +2328,7 @@
           const vb = _voidBotSpec(ctx);
           if (vb) body.void_bot = vb;
         }
-        let url = SB_PROXY + '/__append_leader?query_key=eq.' + DATA_KEY + '&select=version';
+        let url = SB_PROXY + '/__append_leader?query_key=' + DATA_KEY + '&select=version';   /* 2026-12-17 修：反代要的是裸 key（eq. 由它自己拼），原来多发 eq. 会 404 白退老写法 */
         if (ver !== null) url += '&version=eq.' + ver;
         let res = null;
         try { res = await fetchOnce(url, { method: 'PATCH', headers: h, body: JSON.stringify(body) }, 90000); }
@@ -4892,6 +4933,7 @@
       fee: '交肾核算',
       dispatch: '排发调度',
       feedback: '匿名反馈',
+      qa: '问题箱',
       piggy: '零钱罐 · 我要存钱'
     };
     const PANEL_SUBS = {
@@ -4899,6 +4941,7 @@
       fee: 'AS / PAYMENT · FEE',
       dispatch: 'AS / SHIPPING · DISPATCH',
       feedback: 'AS / FEEDBACK',
+      qa: 'AS / Q & A',
       piggy: 'AS / PIGGY BANK · DEPOSIT'
     };
     const PANEL_ACTIONS = {
@@ -5031,6 +5074,18 @@
       if (typeof openPanel === 'function') openPanel(p);
     }
     function openPanel(type){
+      /* ❓ 问题箱：必须带 CN 提问 → 只放已登录用户（CN 取登录身份，不能匿名/留空） */
+      if (type === 'qa') {
+        if (window.__LOGGED_IN__ === 'checking') {
+          (window.__AUTH_WAIT_Q__ = window.__AUTH_WAIT_Q__ || []).push(function(){ openPanel('qa'); });
+          return;
+        }
+        var _qaid = authPanelId();
+        if (window.__LOGGED_IN__ !== true || !_qaid.cn || !_qaid.key) {
+          authRequireLogin('qa');
+          return;
+        }
+      }
       if (AUTH_ID_PANELS[type]) {
         if (window.__LOGGED_IN__ === 'checking') {
           (window.__AUTH_WAIT_Q__ = window.__AUTH_WAIT_Q__ || []).push(function(){ openPanel(type); });
@@ -5118,6 +5173,11 @@
       if (fbm) fbm.style.display = isFeedback ? 'block' : 'none';
       const pgy = document.getElementById('piggyFields');
       if (pgy) pgy.style.display = isPiggy ? 'block' : 'none';
+      /* ❓ 问题箱：登录 CN 自动填进只读框 + 拉取公开问答列表 */
+      const isQa = type === 'qa';
+      const qaf = document.getElementById('qaFields');
+      if (qaf) qaf.style.display = isQa ? 'block' : 'none';
+      if (isQa) { try { initQaPanel(); } catch(e){} }
       if (isPiggy) {
         const pr = document.getElementById('piggyResult');
         if (pr) { pr.style.display = 'none'; pr.innerHTML = ''; }
@@ -5134,6 +5194,8 @@
       if (fbs) { fbs.style.display = 'none'; fbs.innerHTML = ''; }
       const fbrr = document.getElementById('fbReplyResult');
       if (fbrr) { fbrr.style.display = 'none'; fbrr.innerHTML = ''; }
+      const qasr = document.getElementById('qaSubmitResult');
+      if (qasr) { qasr.style.display = 'none'; qasr.innerHTML = ''; }
       const _qpOpen = document.getElementById('queryPanel');
       // ⚠️ 面板现在是可滚动容器（见 .query-panel 的 overflow-y:auto，2026-10-15）：
       //    上次滚到一半就关掉的话，下次打开会停在中间 —— 每次打开都回到顶部。
@@ -5419,6 +5481,171 @@
           '</div>';
       } catch(e){
         if (box) box.innerHTML = '<div style="font-size:13px; color:var(--ink-soft);">查询失败：' + esc(e.message) + '</div>';
+      }
+    }
+
+    /* ===== ❓ 问题箱（2026-12-17 团长需求）=====
+       团员集中提问（必须带上自己的 CN：取登录身份自动带入，不能匿名/留空）；
+       题目与回复存在 leader_data.image_data.qa_box；团长在后台「问题箱」tab 集中回复，
+       回复后立刻公开显示在下面这条问题下面。
+       ⚠️ 写入优先走 /sb/__append_leader 服务端拼接（只发一条，防夸克大 body 400），
+          探不到/失败退回与匿名反馈相同的「整份 + 版本锁」写法。 */
+    let QA_LIST = [];
+    let QA_LOAD_SEQ = 0;
+    function qaMyCn(){
+      try {
+        var id = (typeof authPanelId === 'function') ? authPanelId() : { cn: '' };
+        return String((id && id.cn) || '').trim();
+      } catch(e){ return ''; }
+    }
+    function qaFmtTime(iso){
+      if (!iso) return '';
+      try {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return String(iso);
+        return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+      } catch(e){ return String(iso); }
+    }
+    function qaCountUpdate(){
+      var ta = document.getElementById('qaContent'), el = document.getElementById('qaCount');
+      if (!ta || !el) return;
+      el.textContent = String((ta.value || '').length) + ' / 500';
+    }
+    window.qaCountUpdate = qaCountUpdate;
+    function initQaPanel(){
+      var cnEl = document.getElementById('qaCn');
+      if (cnEl) cnEl.value = qaMyCn();
+      try { qaCountUpdate(); } catch(e){}
+      loadQaList();
+    }
+    async function loadQaList(){
+      const box = document.getElementById('qaList');
+      if (!box) return;
+      const seq = ++QA_LOAD_SEQ;
+      box.innerHTML = '<div style="padding:14px; border-radius:12px; background:rgba(33,33,33,0.04); font-size:13px; line-height:1.8; color:var(--ink-soft);">🛰️ 正在读取问题箱……</div>';
+      try {
+        const h = { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON };
+        const res = await sbFetch('/rest/v1/leader_data?query_key=eq.' + DATA_KEY + '&select=image_data->qa_box', { headers: h, cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const j = await _resJson(res, 15000);
+        if (seq !== QA_LOAD_SEQ) return;
+        const row = (j && j[0]) || {};
+        let list = row.qa_box;
+        if (typeof list === 'string') { try { list = JSON.parse(list); } catch(e){ list = []; } }
+        QA_LIST = (Array.isArray(list) ? list : []).filter(function(x){ return x && typeof x === 'object'; });
+        renderQaList();
+      } catch(e) {
+        if (seq !== QA_LOAD_SEQ) return;
+        box.innerHTML = '<div style="padding:14px; border-radius:12px; background:rgba(180,83,9,0.06); border:1px solid rgba(180,83,9,0.2); font-size:13px; line-height:1.8; color:var(--ink-soft);">读取问题失败：' + esc(e && e.message || e) +
+          '<br><span onclick="loadQaList()" style="text-decoration:underline; cursor:pointer;">点这里重试</span></div>';
+      }
+    }
+    window.loadQaList = loadQaList;
+    function _qaSorted(){
+      return QA_LIST.slice().sort(function(a, b){
+        var pa = (a && a.pinned) ? 1 : 0, pb = (b && b.pinned) ? 1 : 0;
+        if (pa !== pb) return pb - pa;
+        var ta = Date.parse(a && a.created_at) || 0, tb = Date.parse(b && b.created_at) || 0;
+        if (ta !== tb) return tb - ta;
+        return String((b && b.id) || '').localeCompare(String((a && a.id) || ''));
+      });
+    }
+    function renderQaList(){
+      const box = document.getElementById('qaList');
+      if (!box) return;
+      const list = _qaSorted();
+      if (!list.length) {
+        box.innerHTML = '<div style="padding:14px; border-radius:12px; background:rgba(33,33,33,0.04); font-size:13px; line-height:1.8; color:var(--ink-soft);">还没有人提问，有问题可以现在提，团长会集中回复在这里。</div>';
+        return;
+      }
+      box.innerHTML = list.map(function(q){
+        const cn = String(q.cn || '').trim() || '（未知 CN）';
+        const answered = !!(q.answer && String(q.answer).trim());
+        const badge = answered
+          ? '<span style="font-size:11px; padding:2px 8px; border-radius:20px; border:1px solid rgba(21,128,61,0.35); background:rgba(21,128,61,0.08); color:#15803d;">已回复</span>'
+          : '<span style="font-size:11px; padding:2px 8px; border-radius:20px; border:1px solid rgba(161,98,7,0.35); background:rgba(161,98,7,0.08); color:#a16207;">团长还没回复</span>';
+        const pin = q.pinned ? '<span style="font-size:11px; padding:2px 8px; border-radius:20px; border:1px solid rgba(33,33,33,0.25); color:var(--ink);">置顶</span>' : '';
+        const answerHtml = answered
+          ? '<div style="margin-top:10px; padding:10px 12px; border-radius:8px; background:rgba(21,128,61,0.06); border:1px solid rgba(21,128,61,0.2);">'
+            + '<div style="font-size:12px; color:#15803d; font-weight:600; margin-bottom:4px;">团长回复' + (q.answered_at ? ' · ' + esc(qaFmtTime(q.answered_at)) : '') + '</div>'
+            + '<div style="font-size:14px; line-height:1.8; color:var(--ink); white-space:pre-wrap; word-break:break-word;">' + esc(q.answer) + '</div>'
+            + '</div>'
+          : '';
+        return '<div style="padding:12px 14px; border-radius:12px; background:rgba(33,33,33,0.04); border:1px solid rgba(33,33,33,0.10); margin-bottom:10px;">'
+          + '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">'
+          +   '<span style="font-size:13px; font-weight:700; color:var(--ink);">' + esc(cn) + '</span>'
+          +   '<span style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">' + pin + badge + '</span>'
+          + '</div>'
+          + '<div style="font-size:11px; color:var(--ink-soft); margin-top:4px;">提问时间：' + esc(qaFmtTime(q.created_at) || q.created_at || '') + '</div>'
+          + '<div style="margin-top:6px; font-size:14px; line-height:1.8; color:var(--ink); white-space:pre-wrap; word-break:break-word;">' + esc(q.question || '') + '</div>'
+          + answerHtml
+          + '</div>';
+      }).join('');
+    }
+    async function _qaSubmitFull(item){
+      const h = { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON, 'Content-Type': 'application/json', 'Prefer': 'return=representation' };
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const data = await fetchLeaderData(DATA_KEY);
+        if (!data || !data.length) throw new Error('未找到数据');
+        const row = data[0];
+        const ver = (row.version === undefined || row.version === null) ? null : Number(row.version);
+        let imgData = row.image_data;
+        if (typeof imgData === 'string') { try { imgData = JSON.parse(imgData); } catch(e){ imgData = {}; } }
+        if (!imgData || typeof imgData !== 'object') imgData = {};
+        if (!Array.isArray(imgData.qa_box)) imgData.qa_box = [];
+        if (imgData.qa_box.some(function(x){ return String((x && x.id) || '') === String(item.id); })) return true;
+        imgData.qa_box.unshift(item);
+        const body = { image_data: imgData };
+        let url = '/rest/v1/leader_data?query_key=eq.' + DATA_KEY + '&select=version';
+        if (ver !== null) { body.version = ver + 1; url += '&version=eq.' + ver; }
+        const res = await sbFetch(url, { method: 'PATCH', headers: h, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (ver === null) return true;
+        let got = [];
+        try { got = await _resJson(res, 15000); } catch(e){ got = []; }
+        if (Array.isArray(got) && got.length > 0) return true;
+        await new Promise(function(r){ setTimeout(r, 120 * Math.pow(2, attempt) + Math.random() * 200); });
+      }
+      return false;
+    }
+    async function submitQa(){
+      if (window.__QA_SUBMITTING) return showToast('正在提交，请勿重复点击！');
+      const cn = qaMyCn();
+      if (!cn) {
+        try { authRequireLogin('qa'); } catch(e){}
+        return showToast('请先登录：问题箱必须带上你的 CN');
+      }
+      const ta = document.getElementById('qaContent');
+      const q = String((ta && ta.value) || '').trim();
+      if (!q) return showToast('请填写你的问题');
+      if (q.length < 2) return showToast('问题太短啦，写具体一点');
+      if (q.length > 500) return showToast('问题最多 500 字');
+      window.__QA_SUBMITTING = true;
+      const btn = document.getElementById('qaSubmitBtn');
+      if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
+      try {
+        const item = {
+          id: 'qa_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          cn: cn,
+          question: q,
+          answer: '',
+          answered_at: '',
+          pinned: false,
+          created_at: new Date().toISOString()
+        };
+        let ok = false;
+        try { ok = await _appendOne('qa_box', item, null); } catch(e){ ok = false; }
+        if (!ok) ok = await _qaSubmitFull(item);
+        if (!ok) throw new Error('问题没有存上，请稍后再试');
+        if (ta) ta.value = '';
+        try { qaCountUpdate(); } catch(e){}
+        showToast('✅ 问题已提交，团长回复后会显示在下面');
+        try { loadQaList(); } catch(e){}
+      } catch(e) {
+        showToast('提交失败: ' + (e && e.message || e));
+      } finally {
+        window.__QA_SUBMITTING = false;
+        if (btn) { btn.disabled = false; btn.style.opacity = ''; }
       }
     }
 

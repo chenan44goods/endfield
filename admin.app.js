@@ -432,6 +432,11 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     let RAW_APPLICATIONS = [];
     let RAW_LOGS = [];
     let RAW_FEEDBACK = [];
+    /* ❓ 问题箱（2026-12-17 团长需求）：团员在网站「问题箱」提问（自动带登录 CN，存 image_data.qa_box），
+       后台在这个 tab 集中回复；回复保存后立刻公开显示在团员端同一条问题下面。
+       每条：{ id, cn, question, answer, answered_at, pinned, created_at } */
+    let RAW_QA = [];
+    let QA_DELETED_IDS = new Set();   // 本次删除的问题 id（保存冲突合并时防复活；落库成功即清空）
     let RAW_LOGISTICS = [];
     let RAW_PAY_PROOFS = [];        // 💳 团员在自查页上传的付款凭证（image_data.pay_proofs）
     // 💰 零钱罐（image_data.piggy_bank）· 2026-10-14 团长需求：
@@ -1220,7 +1225,8 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       tabCalc:      ['算账中心',   'ACCOUNTING'],
       tabPayStats:  ['收款对账',   'PAYMENT STATS'],
       tabFeedback:  ['反馈与团务', 'FEEDBACK'],
-      tabBundleNotice: ['上捆通知', 'BUNDLE NOTICE']
+      tabBundleNotice: ['上捆通知', 'BUNDLE NOTICE'],
+      tabQaBox:     ['问题箱',   'Q & A BOX']
     };
     function setPageTitle(zh, en) {
       var h = document.getElementById('pageTitle');
@@ -1245,6 +1251,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       if (tabId === 'tabLogs') renderTransferLogs();
       if (tabId === 'tabFeedback') renderFeedbackList();
       if (tabId === 'tabBundleNotice') loadBundleNotices();
+      if (tabId === 'tabQaBox') loadQaBox();
       if (tabId === 'tabPayStats') renderPayStats();
       if (tabId === 'tabPayReview') renderPayReview();
       if (tabId === 'tabQrCodes') renderQrCodes();
@@ -1272,6 +1279,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       DELETED_ITEM_IDS.clear();
       DIRTY_ITEM_IDS.clear();
       PAY_PROOF_DELETED_IDS.clear();
+      QA_DELETED_IDS.clear();
       clearItemSelection(true);   /* 换库了：上一份数据的选中 key 全部作废（item_id 不通用） */
       CURRENT_QUERY_KEY = keyInput;
       localStorage.setItem('ADMIN_QUERY_KEY', CURRENT_QUERY_KEY);
@@ -1279,9 +1287,9 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
         const { data, error } = await supabaseClient.from('leader_data').select('*').eq('query_key', CURRENT_QUERY_KEY);
         if (error) return showToast('读取失败: ' + error.message);
         if (!data || data.length === 0) {
-          CURRENT_RECORD_ID = null; CURRENT_VERSION = null; RAW_ITEMS = []; RAW_ARCHIVED = []; RAW_APPLICATIONS = []; RAW_LOGS = []; RAW_FEEDBACK = []; RAW_LOGISTICS = []; RAW_PAY_PROOFS = []; RAW_BATCH_PLANS = {}; RAW_PIGGY = []; RAW_IMAGE_DATA_BASE = {};
+          CURRENT_RECORD_ID = null; CURRENT_VERSION = null; RAW_ITEMS = []; RAW_ARCHIVED = []; RAW_APPLICATIONS = []; RAW_LOGS = []; RAW_FEEDBACK = []; RAW_QA = []; RAW_LOGISTICS = []; RAW_PAY_PROOFS = []; RAW_BATCH_PLANS = {}; RAW_PIGGY = []; RAW_IMAGE_DATA_BASE = {};
           LOGISTICS_DELETED_BATCHES.clear();
-          renderTable(); renderDispatchWorkbench(); renderTransferLogs(); renderFeedbackList(); renderLogistics();
+          renderTable(); renderDispatchWorkbench(); renderTransferLogs(); renderFeedbackList(); renderLogistics(); renderQaBox();
           renderPayReview(); renderPayStats(); renderQrCodes(); renderBatchPlans(); renderPiggyBank();
           alert('该密钥暂无数据！'); return;
         }
@@ -1300,6 +1308,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
         RAW_FEEDBACK = Array.isArray(iData.feedback) ? iData.feedback : [];
         // 老反馈没有取件码：按 id 推导补一个，下次保存时自动写回数据库
         RAW_FEEDBACK.forEach(function (f) { if (f && !f.code) f.code = fbCodeOf(f); });
+        RAW_QA = Array.isArray(iData.qa_box) ? iData.qa_box : [];
         RAW_LOGISTICS = Array.isArray(iData.logistics_data) ? iData.logistics_data : [];
         RAW_PAY_PROOFS = Array.isArray(iData.pay_proofs) ? iData.pay_proofs : [];
         RAW_PIGGY = Array.isArray(iData.piggy_bank) ? iData.piggy_bank : [];   // 💰 零钱罐（2026-10-14）
@@ -1328,7 +1337,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
           }
         }
         showToast(`已加载 Key [${CURRENT_QUERY_KEY}] 的数据 (${RAW_ITEMS.length} 条谷子)` + _restoredWhat);
-        renderTable(); renderDispatchWorkbench(); renderTransferLogs(); renderFeedbackList(); renderLogistics();
+        renderTable(); renderDispatchWorkbench(); renderTransferLogs(); renderFeedbackList(); renderLogistics(); renderQaBox();
         renderPayReview(); renderPayStats(); renderQrCodes(); renderBatchPlans(); renderPiggyBank();
         loadBatches();
         scheduleIntlDropCheck();   // 🌍 国际运费到期结算（只在真的改到东西时才写库）
@@ -1754,7 +1763,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     const _DIFF_MAX_UPSERTS = 600;
     const _DIFF_IMG_KEYS = ['applications', 'transfer_logs', 'feedback', 'logistics_data',
       'archived_items', 'pay_proofs', 'batch_plans', 'piggy_bank', 'dispatch_marks',
-      'deleted_item_ids'];
+      'qa_box', 'deleted_item_ids'];
 
     function _jstr(x) { try { return JSON.stringify(x); } catch (e) { return ''; } }
 
@@ -1857,6 +1866,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
         const MY_LOGI_DELETED = new Set(LOGISTICS_DELETED_BATCHES);
         const MY_APP_DIRTY = new Set(APP_STATUS_DIRTY);
         const MY_APP_DELETED = new Set(APP_DELETED_IDS);
+        const MY_QA_DELETED = new Set(QA_DELETED_IDS);
         const clearMine = function () {
           MY_DIRTY.forEach(function (x) { DIRTY_ITEM_IDS.delete(x); });
           MY_DELETED.forEach(function (x) { DELETED_ITEM_IDS.delete(x); });
@@ -1892,6 +1902,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
               applications: RAW_APPLICATIONS,
               transfer_logs: RAW_LOGS,
               feedback: RAW_FEEDBACK,
+              qa_box: RAW_QA,
               logistics_data: (mergedLogi || RAW_LOGISTICS),
               archived_items: mergedArch,
               pay_proofs: RAW_PAY_PROOFS,
@@ -1980,7 +1991,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
                 RAW_IMAGE_DATA_BASE = payload.image_data;
                 SAVE_SNAP = _snapBuild(payload.group_data, payload.image_data);
                 window.__DIFF_SAVE_LAST__.ok = true;
-                clearMine();
+                clearMine(); QA_DELETED_IDS.clear();
                 return true;
               }
               window.__DIFF_SAVE_LAST__.ok = false;
@@ -2068,6 +2079,8 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
 
               freshImg2.transfer_logs = mergeById(RAW_LOGS, freshImg2.transfer_logs);
               freshImg2.feedback = mergeById(RAW_FEEDBACK, freshImg2.feedback);
+              // ❓ 问题箱：我这边刚回复的优先 + 服务器新问题保留；本次明确删掉的剔除
+              freshImg2.qa_box = mergeById(RAW_QA, freshImg2.qa_box).filter(function (x) { return !MY_QA_DELETED.has(String(x && x.id)); });
               const retry = await supabaseClient.from('leader_data')
                 .update({ group_data: merged, image_data: freshImg2, version: freshVersion + 1 })
                 .eq('id', freshRec.id).eq('version', freshVersion).select('id');
@@ -2076,7 +2089,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
                 continue;
               }
               mergedApplied = true;
-              mergeResult = { freshRec: freshRec, freshVersion: freshVersion, merged: merged, mergedLogistics: freshImg2.logistics_data, mergedProofs: freshImg2.pay_proofs, mergedBatchPlans: freshImg2.batch_plans, mergedPiggy: freshImg2.piggy_bank, fullImageData: freshImg2, myNewCount: myNewCount };
+              mergeResult = { freshRec: freshRec, freshVersion: freshVersion, merged: merged, mergedLogistics: freshImg2.logistics_data, mergedProofs: freshImg2.pay_proofs, mergedBatchPlans: freshImg2.batch_plans, mergedPiggy: freshImg2.piggy_bank, mergedQa: freshImg2.qa_box, fullImageData: freshImg2, myNewCount: myNewCount };
               break;
             }
             if (!mergedApplied || !mergeResult) {
@@ -2100,13 +2113,14 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
             if (Array.isArray(mergeResult.mergedProofs)) RAW_PAY_PROOFS = mergeResult.mergedProofs;
             if (Array.isArray(mergeResult.mergedPiggy)) RAW_PIGGY = mergeResult.mergedPiggy;   // 💰 零钱罐
             if (mergeResult.mergedBatchPlans && typeof mergeResult.mergedBatchPlans === 'object') RAW_BATCH_PLANS = mergeResult.mergedBatchPlans;
-            clearMine();
+            clearMine(); QA_DELETED_IDS.clear();
             RAW_APPLICATIONS = Array.isArray(freshImg.applications) ? freshImg.applications : RAW_APPLICATIONS;
             RAW_LOGS = Array.isArray(freshImg.transfer_logs) ? freshImg.transfer_logs : RAW_LOGS;
             RAW_FEEDBACK = Array.isArray(freshImg.feedback) ? freshImg.feedback : RAW_FEEDBACK;
             RAW_FEEDBACK.forEach(function (f) { if (f && !f.code) f.code = fbCodeOf(f); });
+            if (Array.isArray(mergeResult.mergedQa)) RAW_QA = mergeResult.mergedQa;
             updateBatchDropdownOptions();
-            renderTable(); renderDispatchWorkbench(); renderTransferLogs(); renderFeedbackList(); renderLogistics();
+            renderTable(); renderDispatchWorkbench(); renderTransferLogs(); renderFeedbackList(); renderLogistics(); renderQaBox();
             if (myNewCount > 0) alert('✅ 已保存！检测到数据有更新，已自动合并保留你新录入的 ' + myNewCount + ' 条谷子，其它修改以最新数据为准。');
             else if (hadDirty || hadDeleted) alert('✅ 已保存！检测到数据有更新，已自动合并保留你的修改/删除操作。');
             else alert('⚠️ 检测到数据有更新，已刷新为最新数据，请重新操作。');
@@ -2117,7 +2131,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
           CURRENT_VERSION = nextVersion;
           RAW_IMAGE_DATA_BASE = payload.image_data;   // 下一次保存以刚写进去的完整对象垫底
           SAVE_SNAP = _snapBuild(payload.group_data, payload.image_data);   // 🚀 B1 保存成功 → 基线跟新
-          clearMine();
+          clearMine(); QA_DELETED_IDS.clear();
           return true;
         }
         // 🛡️ 兜底分支（拿不到版本号时）：**绝不做「无版本整表覆盖」**。
@@ -2147,7 +2161,7 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
         CURRENT_VERSION = fallbackVer + 1;
         RAW_IMAGE_DATA_BASE = payload.image_data;
         SAVE_SNAP = _snapBuild(payload.group_data, payload.image_data);   // 🚀 B1 兜底保存成功 → 基线跟新
-        clearMine();
+        clearMine(); QA_DELETED_IDS.clear();
         return true;
       } catch (err) { showToast('保存异常'); return false; }
     }
@@ -8070,6 +8084,241 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       RAW_FEEDBACK = []; await saveDataToSupabase(); renderFeedbackList(); showToast('已清空！');
     }
     window.clearAllFeedback = clearAllFeedback;
+
+    /* ===== ❓ 问题箱（2026-12-17 团长需求）=====
+       团员在网站「问题箱」提问（自动带登录 CN，存 image_data.qa_box）；
+       后台这个 tab 拉出问题集中回复，保存后团员端立刻公开可见。
+       排序：置顶在前 → 新的在前。数据落库走 saveDataToSupabase()（整份带版本锁 /
+       增量 p_image 自动合入 qa_box），所以和排表保存共用同一套冲突合并。 */
+    function _qaEsc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+    function _qaTime(s) {
+      if (!s) return '';
+      try {
+        var d = new Date(s);
+        if (isNaN(d.getTime())) return String(s);
+        return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+      } catch (e) { return String(s); }
+    }
+    function _qaRowId(q) { return String((q && q.id) || ''); }
+    function _qaIsAnswered(q) { return !!(q && q.answer && String(q.answer).trim()); }
+    function _qaFind(id) {
+      for (var i = 0; i < RAW_QA.length; i++) {
+        if (RAW_QA[i] && String(RAW_QA[i].id) === String(id)) return RAW_QA[i];
+      }
+      return null;
+    }
+    function _qaSortRows(list) {
+      return (Array.isArray(list) ? list : []).filter(function (q) { return q && typeof q === 'object'; }).slice().sort(function (a, b) {
+        var pa = a.pinned ? 1 : 0, pb = b.pinned ? 1 : 0;
+        if (pa !== pb) return pb - pa;
+        var ta = Date.parse(a.created_at) || 0, tb = Date.parse(b.created_at) || 0;
+        if (ta !== tb) return tb - ta;
+        return _qaRowId(b).localeCompare(_qaRowId(a));
+      });
+    }
+    /* 重绘会重建卡片：把还没保存的回复草稿先记下来，重绘后填回，避免一点置顶/刷新把别人正在写的回复弄丢 */
+    function _qaSnapDrafts() {
+      var m = {};
+      var cards = document.querySelectorAll('#qaAdminList [data-qa-id]');
+      for (var i = 0; i < cards.length; i++) {
+        var id = cards[i].getAttribute('data-qa-id');
+        var ta = cards[i].querySelector('textarea');
+        if (ta) m[id] = ta.value;
+      }
+      return m;
+    }
+    function _qaApplyDrafts(m) {
+      if (!m) return;
+      var cards = document.querySelectorAll('#qaAdminList [data-qa-id]');
+      for (var i = 0; i < cards.length; i++) {
+        var id = cards[i].getAttribute('data-qa-id');
+        if (!Object.prototype.hasOwnProperty.call(m, id)) continue;
+        var ta = cards[i].querySelector('textarea');
+        if (ta) ta.value = m[id];
+      }
+    }
+    function _qaCardOf(el) {
+      return (el && el.closest) ? el.closest('[data-qa-id]') : null;
+    }
+    async function loadQaBox(manual) {
+      var box = document.getElementById('qaAdminList');
+      if (!box) return;
+      if (!CURRENT_QUERY_KEY) {
+        box.innerHTML = '<div style="padding:14px; text-align:center; color:var(--text-muted);">请先登录后台并加载数据源</div>';
+        return;
+      }
+      var drafts = _qaSnapDrafts();
+      box.innerHTML = '<div style="padding:14px; text-align:center; color:var(--text-muted);">正在读取问题箱…</div>';
+      try {
+        var res = await supabaseClient.from('leader_data').select('image_data->qa_box').eq('query_key', CURRENT_QUERY_KEY);
+        if (res.error) throw new Error(res.error.message || String(res.error));
+        var row = (res.data && res.data[0]) || {};
+        var list = row.qa_box;
+        if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = []; } }
+        RAW_QA = Array.isArray(list) ? list : [];
+        renderQaBox();
+        _qaApplyDrafts(drafts);
+        if (manual) showToast('已刷新问题箱（' + RAW_QA.length + ' 个问题）');
+      } catch (err) {
+        if (Array.isArray(RAW_QA) && RAW_QA.length) {
+          renderQaBox(); _qaApplyDrafts(drafts);
+          showToast('读取最新问题失败，先显示上次加载的：' + (err && err.message || err));
+        } else {
+          box.innerHTML = '<div style="padding:14px; color:#dc2626; line-height:1.8;">读取问题箱失败：' + _qaEsc(err && err.message || err) +
+            '<br><button class="btn btn-secondary" style="margin-top:8px;" onclick="loadQaBox(true)">重试</button></div>';
+        }
+      }
+    }
+    window.loadQaBox = loadQaBox;
+    function renderQaBox() {
+      var box = document.getElementById('qaAdminList');
+      if (!box) return;
+      var list = _qaSortRows(RAW_QA);
+      var pending = list.filter(function (q) { return !_qaIsAnswered(q); }).length;
+      var answered = list.length - pending;
+      var badge = document.getElementById('qaPendingBadge');
+      if (badge) { badge.style.display = pending > 0 ? '' : 'none'; badge.textContent = pending > 0 ? String(pending) : ''; }
+      var stats = document.getElementById('qaAdminStats');
+      if (stats) {
+        stats.innerHTML =
+          '<div style="flex:1; min-width:110px; background:#fef3c7; border-radius:8px; padding:10px 12px; text-align:center;"><div style="font-size:0.78rem; color:#92400e;">待回复</div><div style="font-size:1.4rem; font-weight:700; color:#92400e;">' + pending + '</div></div>' +
+          '<div style="flex:1; min-width:110px; background:#dcfce7; border-radius:8px; padding:10px 12px; text-align:center;"><div style="font-size:0.78rem; color:#166534;">已回复</div><div style="font-size:1.4rem; font-weight:700; color:#166534;">' + answered + '</div></div>' +
+          '<div style="flex:1; min-width:110px; background:#f1f5f9; border-radius:8px; padding:10px 12px; text-align:center;"><div style="font-size:0.78rem; color:var(--text-muted);">总问题数</div><div style="font-size:1.4rem; font-weight:700;">' + list.length + '</div></div>';
+      }
+      if (!list.length) {
+        box.innerHTML = '<div style="padding:18px; text-align:center; color:var(--text-muted);">还没有团员提问。团员在网站首页点「问题箱」提问后会出现在这里。</div>';
+        return;
+      }
+      box.innerHTML = list.map(function (q) {
+        var id = _qaRowId(q);
+        var answered = _qaIsAnswered(q);
+        var ans = answered ? String(q.answer) : '';
+        return '<div style="border:1px solid ' + (q.pinned ? '#f59e0b' : 'var(--border,#e5e7eb)') + '; border-radius:10px; padding:12px 14px; background:#fff;" data-qa-id="' + _qaEsc(id) + '">'
+          + '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">'
+          +   '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">'
+          +     '<span style="font-weight:700; font-size:0.95rem; color:#111827;">' + _qaEsc(q.cn || '（未知 CN）') + '</span>'
+          +     '<span style="font-size:0.74rem; padding:2px 8px; border-radius:999px; ' + (answered ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + '">' + (answered ? '已回复' : '待回复') + '</span>'
+          +     (q.pinned ? '<span style="font-size:0.74rem; padding:2px 8px; border-radius:999px; background:#fef3c7; color:#92400e; border:1px solid #fcd34d;">📌 置顶</span>' : '')
+          +   '</div>'
+          +   '<div style="display:flex; gap:6px; flex-wrap:wrap;">'
+          +     '<button class="btn btn-secondary" style="padding:4px 10px; font-size:0.78rem;" onclick="qaTogglePin(this)">' + (q.pinned ? '取消置顶' : '📌 置顶') + '</button>'
+          +     '<button class="btn btn-danger" style="padding:4px 10px; font-size:0.78rem;" onclick="qaDelete(this)">删除</button>'
+          +   '</div>'
+          + '</div>'
+          + '<div style="margin-top:6px; font-size:0.78rem; color:var(--text-muted);">提问时间：' + _qaEsc(_qaTime(q.created_at) || q.created_at || '') + (answered && q.answered_at ? ' ｜ 回复于 ' + _qaEsc(_qaTime(q.answered_at)) : '') + '</div>'
+          + '<div style="margin-top:8px; padding:10px 12px; background:#f8fafc; border-radius:8px; font-size:0.9rem; line-height:1.75; white-space:pre-wrap; word-break:break-word; color:#111827;">' + _qaEsc(q.question || '') + '</div>'
+          + '<div style="margin-top:10px;">'
+          +   '<label style="font-size:0.8rem; font-weight:600; display:block; margin-bottom:4px; color:var(--text-muted);">团长回复（保存后团员端立刻可见）</label>'
+          +   '<textarea rows="3" placeholder="写下回复，例如：这批预计下周三发出…" style="width:100%; padding:8px 10px; border:1px solid #d1d5db; border-radius:8px; font-family:inherit; font-size:0.9rem; line-height:1.7; resize:vertical;">' + _qaEsc(ans) + '</textarea>'
+          +   '<div style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">'
+          +     '<button class="btn btn-primary" style="padding:5px 14px; font-size:0.82rem;" onclick="qaSaveAnswer(this)">' + (answered ? '保存修改' : '保存回复') + '</button>'
+          +     (answered ? '<button class="btn btn-secondary" style="padding:5px 12px; font-size:0.82rem;" onclick="qaClearAnswer(this)">清空回复</button>' : '')
+          +   '</div>'
+          + '</div>'
+          + '</div>';
+      }).join('');
+    }
+    window.renderQaBox = renderQaBox;
+    async function qaSaveAnswer(btn) {
+      var card = _qaCardOf(btn);
+      var id = card ? card.getAttribute('data-qa-id') : '';
+      var ta = card ? card.querySelector('textarea') : null;
+      var q = _qaFind(id);
+      if (!q) return showToast('这条问题已被删除或刷新，请点「🔄 刷新」');
+      var ans = String((ta && ta.value) || '').trim();
+      if (!ans) return showToast('回复内容不能为空（要撤掉回复请点「清空回复」）');
+      var isNew = !_qaIsAnswered(q);
+      var oldAns = q.answer || '', oldAt = q.answered_at || '';
+      var drafts = _qaSnapDrafts();
+      q.answer = ans;
+      q.answered_at = new Date().toISOString();
+      if (btn) btn.disabled = true;
+      try {
+        var ok = await saveDataToSupabase();
+        if (ok) {
+          showToast(isNew ? '✅ 已回复，团员端立刻可见' : '✅ 回复已更新');
+        } else {
+          // 保存失败：撤回内存里的这次修改，避免页面显示「已回复」但库里没有
+          q.answer = oldAns;
+          q.answered_at = oldAt;
+          showToast('回复没有保存成功，请再点一次');
+        }
+        renderQaBox(); _qaApplyDrafts(drafts);
+      } finally { if (btn) btn.disabled = false; }
+    }
+    window.qaSaveAnswer = qaSaveAnswer;
+    async function qaClearAnswer(btn) {
+      var card = _qaCardOf(btn);
+      var id = card ? card.getAttribute('data-qa-id') : '';
+      var q = _qaFind(id);
+      if (!q || !_qaIsAnswered(q)) return;
+      if (!confirm('清空这条问题的回复？清空后团员端会显示「团长还没回复」。')) return;
+      var oldAns = q.answer, oldAt = q.answered_at;
+      var drafts = _qaSnapDrafts();
+      drafts[id] = '';
+      q.answer = ''; q.answered_at = '';
+      var ok = await saveDataToSupabase();
+      if (ok) showToast('已清空回复');
+      else { q.answer = oldAns; q.answered_at = oldAt; showToast('清空失败，回复还在'); }
+      renderQaBox(); _qaApplyDrafts(drafts);
+    }
+    window.qaClearAnswer = qaClearAnswer;
+    async function qaTogglePin(btn) {
+      var card = _qaCardOf(btn);
+      var id = card ? card.getAttribute('data-qa-id') : '';
+      var q = _qaFind(id);
+      if (!q) return showToast('这条问题已被删除或刷新，请点「🔄 刷新」');
+      var old = !!q.pinned;
+      var drafts = _qaSnapDrafts();
+      q.pinned = !old;
+      var ok = await saveDataToSupabase();
+      if (ok) showToast(q.pinned ? '📌 已置顶' : '已取消置顶');
+      else { q.pinned = old; showToast('置顶没有保存成功'); }
+      renderQaBox(); _qaApplyDrafts(drafts);
+    }
+    window.qaTogglePin = qaTogglePin;
+    function qaDelete(btn) {
+      if (!btn) return;
+      if (btn.getAttribute('data-confirm') !== '1') {
+        btn.setAttribute('data-confirm', '1');
+        btn.textContent = '再点一次确认删除';
+        setTimeout(function () {
+          if (btn && btn.getAttribute('data-confirm') === '1') {
+            btn.removeAttribute('data-confirm');
+            btn.textContent = '删除';
+          }
+        }, 4000);
+        return;
+      }
+      var card = _qaCardOf(btn);
+      var id = card ? card.getAttribute('data-qa-id') : '';
+      var q = _qaFind(id);
+      if (!q) { renderQaBox(); return; }
+      var drafts = _qaSnapDrafts();
+      RAW_QA = RAW_QA.filter(function (x) { return String(x && x.id) !== String(id); });
+      QA_DELETED_IDS.add(String(id));
+      saveDataToSupabase().then(function (ok) {
+        if (ok) {
+          showToast('🗑️ 已删除这条问题');
+        } else {
+          // 没存上：放回内存，别让页面看着像删了
+          QA_DELETED_IDS.delete(String(id));
+          RAW_QA.push(q);
+          showToast('删除没保存成功，这条问题还在');
+        }
+        renderQaBox(); _qaApplyDrafts(drafts);
+      }, function () {
+        QA_DELETED_IDS.delete(String(id));
+        RAW_QA.push(q);
+        renderQaBox(); _qaApplyDrafts(drafts);
+        showToast('删除没保存成功，这条问题还在');
+      });
+    }
+    window.qaDelete = qaDelete;
 
     /* --- 标签页 1.5：国际运费 logistics_data --- */
     /* 物流成员的身份键 = **圈名 + 费用类型**。

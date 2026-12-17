@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- ⚡ 资源预加载（2026-11-16）：让脚本与 HTML 并行下载 -->
-  <link rel="preload" href="./admin.app.js?v=3fba8b89" as="script">
+  <link rel="preload" href="./admin.app.js?v=cd160f1b" as="script">
   <link rel="preload" href="./admin.auction.js?v=f09a384b" as="script">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script>
@@ -1616,6 +1616,7 @@ body { font-family:var(--font-ui); background:var(--c-void); color:var(--c-text-
     <div class="nav-group-label">团务</div>
     <button class="tab-btn" onclick="switchTab('tabFeedback')"><!-- @license lucide-static v0.462.0 - ISC --><svg class="lucide-ic ic-inbox" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg> 反馈与团务</button>
     <button class="tab-btn" onclick="switchTab('tabBundleNotice')"><svg class="lucide-ic ic-mail" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg> 上捆通知</button>
+    <button class="tab-btn" onclick="switchTab('tabQaBox')"><svg class="lucide-ic ic-circle-help" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg> 问题箱<span id="qaPendingBadge" style="display:none; margin-left:6px; min-width:18px; padding:1px 6px; border-radius:9px; background:#dc2626; color:#fff; font-size:11px; font-weight:700; line-height:16px; text-align:center; vertical-align:middle;"></span></button>
     <div class="nav-deco">O2</div>
     <div class="nav-deco">O39</div>
   </nav>
@@ -2352,6 +2353,24 @@ cn 点数 金额
       </div>
     </div>
 
+    <!-- ❓ 问题箱（2026-12-17 团长需求）：团员在网站「问题箱」提问（必带登录 CN），后台集中回复 → 团员端立刻公开可见 -->
+    <div class="tab-content" id="tabQaBox">
+      <div class="card">
+        <div class="card-title">
+          <span>❓ 问题箱 · 团员提问集中回复</span>
+          <div class="btn-group">
+            <button class="btn btn-secondary" onclick="loadQaBox(true)">🔄 刷新</button>
+          </div>
+        </div>
+        <div style="font-size:0.84rem; color:var(--text-muted); line-height:1.7; margin-bottom:12px;">
+          团员在网站首页点「问题箱」提问（自动带上登录 CN，不能匿名）；在这里写好回复点「保存回复」，团员端那条问题下面会立刻显示。<br>
+          可置顶常被问到的问题（置顶排最前），旧的解答可以随时改，也可以删除。
+        </div>
+        <div id="qaAdminStats" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;"></div>
+        <div id="qaAdminList" style="display:flex; flex-direction:column; gap:12px;"></div>
+      </div>
+    </div>
+
   </div>
 
   <!-- 国际运费批次明细 Modal -->
@@ -2778,7 +2797,7 @@ cn 点数 金额
   <div class="toast" id="toast"></div>
 
   </div>
-<script src="./admin.app.js?v=3fba8b89"></script>
+<script src="./admin.app.js?v=cd160f1b"></script>
 
 
 
