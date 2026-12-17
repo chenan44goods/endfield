@@ -5559,7 +5559,6 @@
         return;
       }
       box.innerHTML = list.map(function(q){
-        const cn = String(q.cn || '').trim() || '（未知 CN）';
         const answered = !!(q.answer && String(q.answer).trim());
         const badge = answered
           ? '<span style="font-size:11px; padding:2px 8px; border-radius:20px; border:1px solid rgba(21,128,61,0.35); background:rgba(21,128,61,0.08); color:#15803d;">已回复</span>'
@@ -5573,11 +5572,10 @@
           : '';
         return '<div style="padding:12px 14px; border-radius:12px; background:rgba(33,33,33,0.04); border:1px solid rgba(33,33,33,0.10); margin-bottom:10px;">'
           + '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">'
-          +   '<span style="font-size:13px; font-weight:700; color:var(--ink);">' + esc(cn) + '</span>'
           +   '<span style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">' + pin + badge + '</span>'
+          +   '<span style="font-size:11px; color:var(--ink-soft);">提问时间：' + esc(qaFmtTime(q.created_at) || q.created_at || '') + '</span>'
           + '</div>'
-          + '<div style="font-size:11px; color:var(--ink-soft); margin-top:4px;">提问时间：' + esc(qaFmtTime(q.created_at) || q.created_at || '') + '</div>'
-          + '<div style="margin-top:6px; font-size:14px; line-height:1.8; color:var(--ink); white-space:pre-wrap; word-break:break-word;">' + esc(q.question || '') + '</div>'
+          + '<div style="margin-top:8px; font-size:14px; line-height:1.8; color:var(--ink); white-space:pre-wrap; word-break:break-word;">' + esc(q.question || '') + '</div>'
           + answerHtml
           + '</div>';
       }).join('');
