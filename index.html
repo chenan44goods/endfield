@@ -3776,6 +3776,18 @@
           html += '<div style="margin-top:12px; padding:8px 12px; border-radius:8px; background:rgba(161,98,7,0.09); border:1px solid rgba(161,98,7,0.28); font-size:12px; color:#a16207; line-height:1.8;">'
                + '💰 本批已交定金' + (_depPaid > 0 ? (' ￥' + _depPaid.toFixed(2)) : '') + '，还欠尾款 <b>￥' + balDue.toFixed(2) + '</b>。<br>'
                + '尾款一般等货到、团长在群里通知后再交；通知到了点下面的按钮补交就行。</div>';
+          /* 💳 2026-12-17 修：定尾批次交完定金（审核通过）后 due=0，卡片只走这个「还欠尾款」分支，
+             原来分支里没有二维码 → 团员补交尾款时看不到收款码。这里同口径补上（due 段已显示过就不重复）。 */
+          if (!due) {
+            if (qr) {
+              html += '<div style="margin-top:12px; text-align:center;">';
+              html += '<img src="' + esc(qr) + '" alt="收款码" onclick="toggleQr(this)" style="width:150px; max-width:60%; border-radius:8px; border:1px solid rgba(33,33,33,0.12); background:#fff; cursor:zoom-in;">';
+              html += '<div style="font-size:11px; color:var(--ink-soft); margin-top:8px;">长按图片可保存 · 点一下放大</div>';
+              html += '</div>';
+            } else {
+              html += '<div style="margin-top:12px; font-size:12px; color:#a16207;">该批次还没挂收款码，请找团长要码。</div>';
+            }
+          }
           if (!hasPending) {
             html += '<button type="button" onclick="openPayForm(' + idx + ', \'balance\')" style="margin-top:12px; padding:10px 16px; border-radius:8px; border:1px solid rgba(161,98,7,0.45); background:#fff; color:#a16207; font-weight:600; font-size:13px; cursor:pointer; font-family:var(--sans);">📤 补交尾款 ￥' + balDue.toFixed(2) + '</button>';
           }
