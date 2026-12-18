@@ -4777,9 +4777,9 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
       /* 🔧 国际审核通过 → 自动把「该批次 + 该圈名」的谷子改成「可排发」（团长 2026-11-04 定的口径：
          交一笔国际运费，就把这笔对应的那一批谷子自动变成可排发；只改对应批次，闸门照旧保留）。
          规则：
-           · 只动「这个 fee_members 所在的 logistics 批次」+「这条 fee_members 的 cn」的谷子；
-           · 只把状态改成「可排发」；已经到终态（待发货/已排发/已到货/到货）的绝不回退去改；
-           · 未付款的谷子（还没采购）不碰 —— 还没买的东西谈不上排发。 */
+           · 只动「这个 fee_members 所在的 logistics 批次（含 🔗 关联的盘）」+「这条 fee_members 的 cn」的谷子；
+           · 🔒 2026-12-18 团长口径：只改**状态是「收国际中」**的谷子；其它状态一律不碰
+             （跟这笔运费无关却被录进关联盘里的，不能被顺手改状态）。 */
       function _intlAutoDispatch(batch, cn) {
         if (!batch || !cn) return 0;
         const keys = _intlLinkedKeys(batch);
@@ -4793,9 +4793,10 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
           if (!keys.has(_normBatchKey(it.batch_name || ''))) return;
           if (String(it.cn || '').trim().toLowerCase() !== cnKey) return;
           const st = String(it.status || '').trim();
-          // 已经是终态/可排发/未付款的跳过：只把「采购完成、正在收国际/运输中」这批往前推
-          if (st === '可排发' || st === '待发货' || st === '已排发' || st === '已到货' || st === '到货') return;
-          if (st === '未付款') return;
+          /* 🔒 2026-12-18 团长口径：关联联动**只改「收国际中」的订单**。
+             有的人的谷子跟这笔运费没关系却被录进关联盘里 → 以前「已下单/国际运输中」等也会被顺手改成可排发；
+             现在其它状态（已下单 / 国际运输中 / 未交国际掉落 / 已排发 等）一律不碰。 */
+          if (st !== '收国际中') return;
           intlGoodsPrev.push({ it: it, status: it.status, stock_date: it.stock_date, stock_expiry: it.stock_expiry });
           it.status = '可排发';
           ensureStockDate(it, st);
@@ -8806,11 +8807,11 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
            没交的人的谷子状态改成「未交国际掉落」——只改状态，谷子保留、金额不变。
            补交之后走原有那条「审核通过 → 该批次该 CN 自动可排发」的规则就恢复了。
        ⚠️ 岛内运费（fee_type='island'）挂在同一份 logistics_data 里，绝不参与掉落。
-       ⚠️ 只动 RAW_ITEMS（不碰归档区），只改「已下单 / 收国际中 / 国际运输中」这三种在途状态；
-          「未付款 / 可排发 / 待发货 / 已排发 / 已到货」一律不碰。
+       ⚠️ 只动 RAW_ITEMS（不碰归档区）；🔒 2026-12-18 团长口径：同样只改**状态是「收国际中」**的谷子，
+          「已下单 / 国际运输中 / 未付款 / 可排发 / 待发货 / 已排发 / 已到货」一律不碰。
        ⚠️ 写库走 saveDataToSupabase（带版本锁），且只在真的改到东西时才调用。 */
     var INTL_DROP_STATUS = '未交国际掉落';
-    var INTL_DROP_SRC = ['已下单', '收国际中', '国际运输中'];
+    var INTL_DROP_SRC = ['收国际中'];   // 🔒 2026-12-18 团长口径：关联联动只改「收国际中」
 
     function _intlYmd(dt) {
       var y = dt.getFullYear();
