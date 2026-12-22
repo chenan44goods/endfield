@@ -5787,18 +5787,78 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     }
     window.setDefaultOrderDate = setDefaultOrderDate;
 
+    /* 自绘输入弹窗（2026-12-22）：手机微信/QQ 内置浏览器会静默屏蔽原生 prompt，
+       转单按钮点了没反应。改用 DOM 自绘输入框，返回 Promise<string|null>。 */
+    function adminPrompt(opts) {
+      opts = opts || {};
+      return new Promise(function (resolve) {
+        const mask = document.createElement('div');
+        mask.style.cssText = 'position:fixed;inset:0;background:rgba(27,38,48,.55);z-index:99999;padding:18px;display:flex;align-items:center;justify-content:center;';
+        const card = document.createElement('div');
+        card.style.cssText = 'background:#fff;color:#1B2630;width:100%;max-width:430px;border-radius:14px;padding:20px 22px;box-shadow:0 18px 50px rgba(0,0,0,.28);';
+        const title = document.createElement('div');
+        title.style.cssText = 'font-weight:700;font-size:1.02rem;margin-bottom:10px;';
+        title.textContent = opts.title || '请输入';
+        const body = document.createElement('div');
+        body.style.cssText = 'font-size:.88rem;line-height:1.85;color:#44536b;white-space:pre-wrap;word-break:break-word;margin-bottom:10px;';
+        body.textContent = opts.body || '';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = (opts.value == null ? '' : String(opts.value));
+        input.placeholder = opts.placeholder || '';
+        input.setAttribute('autocomplete', 'off');
+        input.setAttribute('inputmode', opts.inputmode || 'text');
+        input.style.cssText = 'width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cfd8e3;border-radius:10px;font-size:1rem;outline:none;';
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;margin-top:16px;';
+        const no = document.createElement('button');
+        no.type = 'button'; no.className = 'btn btn-secondary'; no.textContent = opts.cancelText || '取消';
+        const yes = document.createElement('button');
+        yes.type = 'button'; yes.className = 'btn btn-primary'; yes.textContent = opts.okText || '确定';
+        row.appendChild(no); row.appendChild(yes);
+        card.appendChild(title);
+        if (opts.body) card.appendChild(body);
+        card.appendChild(input);
+        card.appendChild(row);
+        mask.appendChild(card);
+        document.body.appendChild(mask);
+        function done(v) {
+          if (mask.parentNode) mask.parentNode.removeChild(mask);
+          resolve(v);
+        }
+        no.onclick = function () { done(null); };
+        yes.onclick = function () { done(input.value); };
+        mask.addEventListener('click', function (e) { if (e.target === mask) done(null); });
+        input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); done(input.value); } });
+        setTimeout(function () { try { input.focus(); } catch (e) {} }, 40);
+      });
+    }
+    window.adminPrompt = adminPrompt;
+
     // 单条转单（支持部分数量转单）
     async function transferSingleByIndex(index) {
       const item = window.ITEM_CACHE[index];
       if (!item) return;
       const currentQty = parseInt(item.quantity) || 1;
       const oldCn = item.cn || '未命名';
-      const newCn = prompt(`将谷子「${item.name}」从原 CN [${oldCn}] 转单给哪位新 CN？`);
+      const newCn = await adminPrompt({
+        title: '转单',
+        body: '将谷子「' + item.name + '」从原 CN [' + oldCn + '] 转单给哪位新 CN？',
+        placeholder: '新 CN',
+        okText: '下一步'
+      });
       if (!newCn || !newCn.trim()) return;
-      const qtyInput = prompt(`请输入转单数量：（当前持有 ${currentQty} 个）`, currentQty);
-      if (!qtyInput) return;
-      const transferQty = parseInt(qtyInput.trim());
-      if (isNaN(transferQty) || transferQty <= 0 || transferQty > currentQty) return alert('转单数量不合法！');
+      const qtyInput = await adminPrompt({
+        title: '转单数量',
+        body: '请输入转单数量（当前持有 ' + currentQty + ' 个）',
+        value: currentQty,
+        placeholder: '数量',
+        inputmode: 'numeric',
+        okText: '确认转单'
+      });
+      if (qtyInput === null || String(qtyInput).trim() === '') return;
+      const transferQty = parseInt(String(qtyInput).trim());
+      if (isNaN(transferQty) || transferQty <= 0 || transferQty > currentQty) return showToast('转单数量不合法！');
 
       if (transferQty === currentQty) {
         item.cn = newCn.trim();
@@ -6012,10 +6072,20 @@ let RAW_ARCHIVED = [];   // 🗄️ 已排发归档区（image_data.archived_ite
     async function batchTransferModal() {
       const selected = getSelectedCacheItems();
       if (selected.length === 0) return showToast('请先勾选谷子！');
-      const newCn = prompt(`共选中 ${selected.length} 件谷子，请输入转入的新 CN：`);
+      const newCn = await adminPrompt({
+        title: '批量转单',
+        body: '共选中 ' + selected.length + ' 件谷子，请输入转入的新 CN：',
+        placeholder: '新 CN',
+        okText: '下一步'
+      });
       if (!newCn || !newCn.trim()) return;
       const _who = selected.slice(0, 6).map(i => i.cn).filter(Boolean).join('、');
-      if (!confirm(`确定把这 ${selected.length} 件谷子整体转给「${newCn.trim()}」吗？\n\n${_who}${selected.length > 6 ? ' 等' : ''}\n\n（转单只改认领人，已收款金额不变）`)) return;
+      const _ok = await adminConfirm({
+        title: '批量转单',
+        body: '确定把这 ' + selected.length + ' 件谷子整体转给「' + newCn.trim() + '」吗？\n\n' + _who + (selected.length > 6 ? ' 等' : '') + '\n\n（转单只改认领人，已收款金额不变）',
+        okText: '确认转单'
+      });
+      if (!_ok) return;
       selected.forEach(item => {
         const oldCn = item.cn; item.cn = newCn.trim(); DIRTY_ITEM_IDS.add(String(item.item_id || item.id));
         RAW_LOGS.unshift({ id: 'log_' + Date.now() + '_' + Math.floor(Math.random()*100), time: new Date().toLocaleString('zh-CN'), from_cn: oldCn, to_cn: item.cn, item_name: item.name, quantity: item.quantity || 1 });
