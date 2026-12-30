@@ -2543,7 +2543,7 @@
           if (foldBtn) { foldBtn.style.display = 'none'; }
           return;
         }
-        filterByBatch();
+        filterByBatch(true);   // 交款区紧接着由下面的 renderPayBox 统一渲染，避免重画两次
         showFormFold();
         // 手机端：出结果后自动收起查询表单，首屏直接让给收款码（桌面端表单在左栏，不折叠）
         autoFoldFormOnMobile();
@@ -2646,7 +2646,18 @@
     else _bpBind();
 
     // 按分类（batch_name）筛选（只显示选定的分类）
-    function filterByBatch(){
+    function filterByBatch(skipPayBox){
+      /* 🗂 2026-12-30 团长要求：筛选批次时交款区跟着只显示这一批的收款卡片/二维码/金额。
+         只在「交肾核算」且已经查出结果时同步重画；skipPayBox = 首次出结果时由 renderPayBox 统一画。 */
+      function _syncPayBoxForFilter(){
+        if (skipPayBox || currentPanel !== 'fee' || !window.__LAST_ROW) return;
+        const ctx = window.__PAY_CTX || {};
+        const ke = document.getElementById('panelKey');
+        const ce = document.getElementById('panelCn');
+        const _k = String(ctx.key || (ke ? ke.value : '') || '').trim();
+        const _c = String(ctx.cn || (ce ? ce.value : '') || '').trim();
+        if (_k && _c) renderPayBox(window.CURRENT_ITEMS || [], _k, _c);
+      }
       const sel = document.getElementById('batchFilter');
       const batch = sel ? sel.value : '';
       const items = window.CURRENT_ITEMS || [];
@@ -2675,6 +2686,7 @@
       if (!filter.length) {
         if (applyAllBtn) applyAllBtn.style.display = 'none';
         if (list) list.innerHTML = '<div class="result-empty">该谷子暂无符合条件的数据</div>';
+        _syncPayBoxForFilter();
         measureCarousel();
         return;
       }
@@ -2740,6 +2752,7 @@
           applyBtn+
           '</div></div>';
       }).join('');
+      _syncPayBoxForFilter();
       measureCarousel();
       watchCarouselImages();
     }
@@ -3510,6 +3523,10 @@
       const box = document.getElementById('payBox');
       if (!box) return;
       const myCn = String(cn || '').trim();
+      /* 🗂 2026-12-30 团长要求：团员端按批次筛选后，交款区只留该批次的收款卡片/二维码/金额，
+         其他批次的卡片与金额全部不显示。空值 = 全部分类，行为与以前一字不差。 */
+      const _bsel = document.getElementById('batchFilter');
+      const _onlyBatch = _bsel ? String(_bsel.value || '').trim() : '';
       await loadQrMap();
       const imgData = parseImgData(window.__LAST_ROW);
       const allProofs = Array.isArray(imgData.pay_proofs) ? imgData.pay_proofs : [];
@@ -3559,6 +3576,7 @@
       (Array.isArray(items) ? items : []).forEach(function(i){
         const b = String(i.batch_name || '默认批次').trim();
         const k = _normBatch(b);
+        if (_onlyBatch && b !== _onlyBatch) return;   // 🗂 只留当前筛选批次的交款卡片（与商品卡片口径一致）
         if (!groups[k]) { groups[k] = { key: k, name: b, items: [], dueItems: [], depItems: [], total: 0, balanceDue: 0, intl: false, hasIntl: false, island: false }; order.push(k); }
         groups[k].items.push(i);
         // 💰 已交定金的订单**不计入本批「应付」** —— 钱已经收了一半，
@@ -3579,6 +3597,7 @@
         const k = proofKey(p);
         if (!k || groups[k]) return;
         const bn = Array.isArray(p.batch_names) ? (p.batch_names[0] || '') : (p.batch_names || '');
+        if (_onlyBatch && String(bn).trim() !== _onlyBatch) return;   // 🗂 已结清批次的回执也只显示当前筛选批次
         const _isIntl = String(p.order_type || '') === '国际';
         const _isIslandProof = _isIntl && proofIsIsland(p);
         groups[k] = { key: k, name: String(bn || '默认批次'), items: [], dueItems: [], depItems: [], total: Number(p.amount || 0), balanceDue: 0,
@@ -3611,9 +3630,27 @@
          这笔钱怎么交取决于团长有没有把国际运费录进「物流费用」：
            · 录了 → 下面那张国际运费卡片自带金额和「上传截图」按钮，这里只做指引；
            · 没录 → 只说正在核算，不让团员瞎交（避免交了个对不上的数）。 */
-      const _ciBatches = (Array.isArray(window.__COLLECT_INTL) ? window.__COLLECT_INTL : []);
+      /* 🗂 每次重画都从 __LAST_ROW 重算该 CN 正在收国际运费的批次，
+         不依赖 hidePayBox 会清掉的 __COLLECT_INTL（筛选切换时照样正确）。 */
+      const _ciBatches = (function(){
+        const row = window.__LAST_ROW;
+        if (!row) return (Array.isArray(window.__COLLECT_INTL) ? window.__COLLECT_INTL : []);
+        const arr = Array.isArray(row.group_data) ? row.group_data
+                  : (typeof row.group_data === 'string' ? JSON.parse(row.group_data) : []);
+        const seen = {}, out = [];
+        (Array.isArray(arr) ? arr : []).forEach(function(it){
+          if (String((it && it.cn) || '').trim().toLowerCase() !== myCn.toLowerCase()) return;
+          if (String((it && it.status) || '').trim() !== '收国际中') return;
+          const bn = String(it.batch_name || '默认批次').trim();
+          const k = _normBatch(bn);
+          if (!k || seen[k]) return;
+          seen[k] = 1; out.push({ key: k, name: bn });
+        });
+        return out;
+      })();
       let _ciHtml = '';
       _ciBatches.forEach(function(b){
+        if (_onlyBatch && b.name !== _onlyBatch) return;   // 🗂 「正在收国际运费」提示卡同样只留当前批次
         const g = groups[b.key];
         const hasIntlDue = !!(g && (g.dueItems || g.items || []).some(function(it){
           return it && it.__intl && !it.__island;
